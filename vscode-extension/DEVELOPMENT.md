@@ -67,7 +67,15 @@ npm run compile     # 或 npm run watch
 
 ### 文件锚点体现在文件节点上
 
-文件级锚点（line 为 null）不单独占一行子节点，而是体现在文件节点的图标上：有文件锚点的文件图标为 `star-full`，否则为 `file`，`description` 显示行锚点数。这样「文件锚点」和「行锚点」在树里不重复。
+文件级锚点（kind 为 file）不单独占一行子节点，而是体现在文件节点的图标上：有文件锚点的文件图标为 `star-full`，否则为 `file`，`description` 显示行锚点数。目录锚点（kind 为 dir）同理体现在目录节点上。这样「文件锚点 / 目录锚点」和「行锚点」在树里不重复。
+
+### 锚点三类 + 资源管理器右键
+
+锚点分三类 `kind`：`file`（整文件）、`line`（某一行）、`dir`（整目录）。`store.ts` 旧数据无 kind，加载时按 `line` 是否为 null 迁移成 file / line。
+
+资源管理器右键入口走 `explorer/context` 菜单，命令 `irisAnchor.addFromExplorer` 收到资源的 `Uri`（多选时为 `Uri[]`），用 `fs.statSync(uri.fsPath).isDirectory()` 区分文件 / 目录，分别调 `add` / `addDir`。之所以不用两个命令分别挂文件、目录的 `when`：VS Code 没有直接区分「资源是文件夹」的内置上下文键，命令内判断最稳。
+
+目录锚点在树里会「带出」该目录节点（即使其下没有其它锚点）；删除走目录节点的 `removeDirAll`，其范围含目录锚点自身（`relPath === dirPath`）与子树。
 
 ### 目录浏览面板
 

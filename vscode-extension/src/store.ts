@@ -4,7 +4,11 @@
  * 锚点按「当前工作区 / 打开的文件夹」作用域保存，落在 VS Code 的 workspaceState 里
  * （随工作区隔离、重启后仍在，但不写进用户的 git 仓库，避免污染项目目录）。
  *
- * 每条锚点要么指向整个文件（line 为 null），要么指向某一行（line 为 0 起）。
+ * 锚点分三类（kind）：
+ *   - file：指向整个文件（line 为 null）
+ *   - dir：指向整个目录（line 为 null）
+ *   - line：指向文件的某一行（line 为 0 起）
+ *
  * 路径用「工作区根路径 + 相对路径」记录，工作区移动后锚点仍能解析；
  * 不在任何工作区文件夹里的文件退化为绝对路径。
  */
@@ -12,13 +16,16 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 
+export type AnchorKind = 'file' | 'dir' | 'line';
+
 export interface Anchor {
   id: string;
   /** 所在工作区文件夹的绝对路径；无工作区时为空串 */
   folder: string;
   /** 相对该文件夹的路径（POSIX 分隔）；无工作区时为绝对路径 */
   relPath: string;
-  /** 0 起的行号；null 表示整个文件 */
+  kind: AnchorKind;
+  /** kind 为 line 时为 0 起行号，其余为 null */
   line: number | null;
   /** 简短备注（预留，暂不写入） */
   note: string;
@@ -32,7 +39,9 @@ export class AnchorStore {
   private listeners = new Set<() => void>();
 
   constructor(private ctx: vscode.ExtensionContext) {
-    this.anchors = this.ctx.workspaceState.get<Anchor[]>(STORE_KEY, []);
+    // 旧版本数据没有 kind：按 line 是否为 null 迁移成 file / line
+    const raw = this.ctx.workspaceState.get<Anchor[]>(STORE_KEY, []);
+    this.anchors = raw.map(migrate);
   }
 
   /** 数据变化时回调（用于刷新面板、装饰器与上下文键）。返回解除订阅的 Disposable。 */
@@ -49,28 +58,59 @@ export class AnchorStore {
     return this.anchors.find((a) => a.id === id);
   }
 
-  has(folder: string, relPath: string, line: number | null): boolean {
-    return this.anchors.some((a) => a.folder === folder && a.relPath === relPath && a.line === line);
+  has(folder: string, relPath: string, kind: AnchorKind, line?: number): boolean {
+    return this.anchors.some(
+      (a) =>
+        a.folder === folder &&
+        a.relPath === relPath &&
+        a.kind === kind &&
+        (kind !== 'line' || a.line === line)
+    );
   }
 
   hasFile(folder: string, relPath: string): boolean {
-    return this.has(folder, relPath, null);
+    return this.has(folder, relPath, 'file');
   }
 
   hasLine(folder: string, relPath: string, line: number): boolean {
-    return this.has(folder, relPath, line);
+    return this.has(folder, relPath, 'line', line);
   }
 
-  /** 添加锚点；同一位置已有则原样返回，不做重复插入。 */
+  hasDir(folder: string, relPath: string): boolean {
+    return this.has(folder, relPath, 'dir');
+  }
+
+  /** 添加文件锚点（line 为 null）或行锚点（line 为 0 起行号）；已存在则原样返回。 */
   add(folder: string, relPath: string, line: number | null, note = ''): Anchor {
+    const kind: AnchorKind = line === null ? 'file' : 'line';
+    return this.insert(folder, relPath, kind, kind === 'line' ? line : null, note);
+  }
+
+  /** 添加目录锚点；已存在则原样返回。 */
+  addDir(folder: string, relPath: string, note = ''): Anchor {
+    return this.insert(folder, relPath, 'dir', null, note);
+  }
+
+  private insert(
+    folder: string,
+    relPath: string,
+    kind: AnchorKind,
+    line: number | null,
+    note: string
+  ): Anchor {
     const existing = this.anchors.find(
-      (a) => a.folder === folder && a.relPath === relPath && a.line === line
+      (a) =>
+        a.folder === folder &&
+        a.relPath === relPath &&
+        a.kind === kind &&
+        (kind !== 'line' || a.line === line)
     );
     if (existing) return existing;
     const anchor: Anchor = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       folder,
       relPath,
+      kind,
       line,
       note,
       createdAt: Date.now(),
@@ -90,10 +130,18 @@ export class AnchorStore {
     return false;
   }
 
+  /** 删除文件锚点（line 为 null）或行锚点（line 为 0 起）。 */
   removeByLocation(folder: string, relPath: string, line: number | null): boolean {
+    const kind: AnchorKind = line === null ? 'file' : 'line';
     const before = this.anchors.length;
     this.anchors = this.anchors.filter(
-      (a) => !(a.folder === folder && a.relPath === relPath && a.line === line)
+      (a) =>
+        !(
+          a.folder === folder &&
+          a.relPath === relPath &&
+          a.kind === kind &&
+          (kind !== 'line' || a.line === line)
+        )
     );
     if (this.anchors.length !== before) {
       this.emit();
@@ -111,12 +159,12 @@ export class AnchorStore {
     return removed;
   }
 
-  /** 删除某个目录（相对 folder）下所有锚点，返回删除数量。 */
+  /** 删除某个目录（相对 folder）及其子树下的全部锚点（含目录锚点自身），返回删除数量。 */
   removeByDir(folder: string, dirPath: string): number {
     const prefix = dirPath + '/';
     const before = this.anchors.length;
     this.anchors = this.anchors.filter(
-      (a) => !(a.folder === folder && a.relPath.startsWith(prefix))
+      (a) => !(a.folder === folder && (a.relPath === dirPath || a.relPath.startsWith(prefix)))
     );
     const removed = before - this.anchors.length;
     if (removed) this.emit();
@@ -142,7 +190,7 @@ export class AnchorStore {
     changes: readonly vscode.TextDocumentContentChangeEvent[]
   ): boolean {
     const targets = this.anchors.filter(
-      (a) => a.folder === folder && a.relPath === relPath && a.line !== null
+      (a) => a.folder === folder && a.relPath === relPath && a.kind === 'line'
     );
     if (!targets.length) return false;
 
@@ -177,6 +225,15 @@ export class AnchorStore {
     void this.ctx.workspaceState.update(STORE_KEY, this.anchors);
     for (const fn of this.listeners) fn();
   }
+}
+
+/** 兼容旧数据：无 kind 字段时按 line 是否为 null 补 kind。 */
+function migrate(a: any): Anchor {
+  if (a && typeof a === 'object' && a.kind) return a as Anchor;
+  return {
+    ...(a as Anchor),
+    kind: a && a.line !== null && a.line !== undefined ? ('line' as const) : ('file' as const),
+  };
 }
 
 // ---------------------------------------------------------------- 路径工具

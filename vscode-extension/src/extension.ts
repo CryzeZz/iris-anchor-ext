@@ -42,6 +42,14 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('irisAnchor.toggleLine', () => toggleLineAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.clearAll', () => clearAll(store)),
 
+    // 资源管理器右键添加锚点（文件 / 目录都支持）
+    vscode.commands.registerCommand('irisAnchor.addFromExplorer', (arg: unknown) => {
+      const uris: vscode.Uri[] = (Array.isArray(arg) ? arg : [arg]).filter(
+        (u): u is vscode.Uri => u instanceof vscode.Uri
+      );
+      for (const uri of uris) addAnchorFromUri(store, uri);
+    }),
+
     // 树节点跳转、删除与目录浏览
     // 注意：view/item/context 菜单命令收到的参数是「树元素」本身，不是命令 arguments。
     vscode.commands.registerCommand('irisAnchor.gotoAnchor', (id: string) => gotoAnchor(store, id)),
@@ -155,6 +163,38 @@ function toggleLineAnchor(store: AnchorStore): void {
     store.removeByLocation(folder, relPath, line);
   } else {
     store.add(folder, relPath, line);
+  }
+}
+
+/** 资源管理器右键：按文件 / 目录分别添加文件锚点或目录锚点。 */
+function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri): void {
+  if (uri.scheme !== 'file') {
+    void vscode.window.showWarningMessage('仅支持给本地文件或目录添加锚点');
+    return;
+  }
+  let isDir = false;
+  try {
+    isDir = fs.statSync(uri.fsPath).isDirectory();
+  } catch {
+    void vscode.window.showWarningMessage(`路径不存在：${uri.fsPath}`);
+    return;
+  }
+  const { folder, relPath } = describePath(uri);
+  const name = relPath.split('/').pop() || relPath;
+  if (isDir) {
+    if (store.hasDir(folder, relPath)) {
+      void vscode.window.showInformationMessage('该目录已有锚点');
+      return;
+    }
+    store.addDir(folder, relPath);
+    void vscode.window.setStatusBarMessage(`已添加目录锚点：${name}`, 2000);
+  } else {
+    if (store.hasFile(folder, relPath)) {
+      void vscode.window.showInformationMessage('该文件已有锚点');
+      return;
+    }
+    store.add(folder, relPath, null);
+    void vscode.window.setStatusBarMessage(`已添加文件锚点：${name}`, 2000);
   }
 }
 

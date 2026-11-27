@@ -12,6 +12,7 @@ The panel UI is currently in Chinese only, so command titles, buttons and view n
 | --- | --- |
 | File title bar | Click the star in the editor title bar to anchor the whole file; click again (filled star) to remove |
 | A specific line | Right-click a line and choose `在此行添加锚点`, or press `Ctrl+Alt+K` (`Cmd+Alt+K` on macOS) to toggle |
+| Explorer | Right-click a file or folder in the Explorer tree and choose `添加锚点` — files get a file anchor, folders a directory anchor |
 | Command palette | Run **iris anchor: 添加文件锚点** / **在此行添加锚点** |
 
 Lines that have a line anchor show a small blue anchor icon in the gutter.
