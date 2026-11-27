@@ -111,6 +111,18 @@ export class AnchorStore {
     return removed;
   }
 
+  /** 删除某个目录（相对 folder）下所有锚点，返回删除数量。 */
+  removeByDir(folder: string, dirPath: string): number {
+    const prefix = dirPath + '/';
+    const before = this.anchors.length;
+    this.anchors = this.anchors.filter(
+      (a) => !(a.folder === folder && a.relPath.startsWith(prefix))
+    );
+    const removed = before - this.anchors.length;
+    if (removed) this.emit();
+    return removed;
+  }
+
   clear(): void {
     if (!this.anchors.length) return;
     this.anchors = [];

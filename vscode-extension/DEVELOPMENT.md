@@ -9,10 +9,13 @@ src/
   extension.ts     激活入口、命令注册、上下文键、树视图创建
   store.ts         锚点存储：workspaceState 持久化、增删查清空、行号漂移
   decorations.ts   行锚点的 gutter 图标
-  tree.ts          侧边栏锚点树：目录 → 文件 → 锚点 三级组织
+  tree.ts          侧边栏锚点树：目录 → 文件 → 行锚点 三级组织
+  browser.ts       目录浏览面板：表格列目录、排序/过滤/进入/返回/打开文件
 media/
   activity.svg     活动栏图标（单色，currentColor）
   gutter.svg       行锚点 gutter 图标（16px，蓝色描边）
+  browser.css      目录浏览面板样式（令牌层 + 表格）
+  browser.js       目录浏览面板前端逻辑
   icon-marketplace.png  市场缩略图（由 scripts/make-icon.js 生成）
 scripts/
   make-icon.js     生成市场 PNG 图标
@@ -51,10 +54,24 @@ npm run compile     # 或 npm run watch
 ### 树节点的跳转与删除
 
 - **跳转**：`TreeItem.command` 绑 `irisAnchor.gotoAnchor`（叶子，传锚点 id）或 `irisAnchor.gotoFile`（文件节点，传 folder + relPath）。跳转前 `fs.existsSync` 判存在，文件没了弹「移除该锚点」。
-- **删除**：锚点叶子 hover 显示 `$(close)`，文件节点 hover 显示 `$(trash)`，走 `view/item/context` 的 `group: inline` + `viewItem` 匹配。文件节点删除用 `store.removeByFile` 一次清掉该文件全部锚点。
+- **删除**：锚点叶子 hover 显示 `$(close)`，文件节点 hover 显示 `$(trash)`，目录节点 hover 显示浏览图标 `$(list-tree)` + `$(trash)`，走 `view/item/context` 的 `group: inline` + `viewItem` 匹配。文件节点删除用 `store.removeByFile`，目录节点用 `store.removeByDir`（前缀匹配删整棵子树）。
 - **清空**：`view/title` 挂 `irisAnchor.clearAll`。
 
-跳转/删除命令（`gotoAnchor` / `gotoFile` / `removeAnchor` / `removeFileAll`）不写进命令面板，只被 TreeItem.command 和菜单引用；其中 `removeAnchor` / `removeFileAll` 因被菜单引用，仍需在 `contributes.commands` 里声明（带 `icon`、无 `title`）。
+跳转/删除/浏览命令不写进命令面板，只被 TreeItem.command 和菜单引用；其中 `removeAnchor` / `removeFileAll` / `removeDirAll` / `browseDir` 因被菜单引用，仍需在 `contributes.commands` 里声明（带 `icon`、无 `title`）。
+
+### ⚠️ view/item/context 命令的参数是树元素，不是 arguments
+
+`view/item/context` 菜单（含 inline 图标按钮）触发命令时，传入的参数是 **TreeDataProvider 返回的原始元素**（即 `TreeNode` 对象），而不是 `TreeItem.command.arguments`。第一版把 `removeAnchor` 写成 `(id: string) => store.remove(id)`，结果收到的是 `{ kind: 'anchor', anchor: {...} }`，`store.remove(对象)` 永远删不掉——这就是「删除按钮不生效」的根因。正确写法是 `(el) => store.remove(el.anchor.id)`。
+
+`TreeItem.command`（单击正文跳转）才走显式 `arguments`，二者机制不同。
+
+### 文件锚点体现在文件节点上
+
+文件级锚点（line 为 null）不单独占一行子节点，而是体现在文件节点的图标上：有文件锚点的文件图标为 `star-full`，否则为 `file`，`description` 显示行锚点数。这样「文件锚点」和「行锚点」在树里不重复。
+
+### 目录浏览面板
+
+`browser.ts` 的 `DirBrowser` 从目录节点打开，在主窗口用 webview 表格列出磁盘目录内容。前端 `browser.js` 纯内存做排序（点表头）与过滤（输入框），目录点击发 `navigate`、文件点击发 `open`、返回发 `up`；扩展侧 `listDir` 用 `fs.readdirSync({ withFileTypes })` + `statSync` 取名称/大小/时间，`openFile` 打开文档。只读，不写任何文件。
 
 ### 行锚点显示内容摘要
 

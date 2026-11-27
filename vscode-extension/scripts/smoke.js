@@ -58,7 +58,7 @@ for (const key of new Set(contextKeys)) {
 }
 
 // ---- 6. media 资源 ----
-for (const f of ['media/activity.svg', 'media/gutter.svg', 'media/icon-marketplace.png']) {
+for (const f of ['media/activity.svg', 'media/gutter.svg', 'media/icon-marketplace.png', 'media/browser.css', 'media/browser.js']) {
   check(fs.existsSync(path.join(root, f)), `资源存在: ${f}`);
 }
 

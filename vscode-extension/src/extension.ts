@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import { AnchorStore, describePath, resolveAnchorPath } from './store';
 import { DecorationManager } from './decorations';
-import { AnchorTreeProvider } from './tree';
+import { AnchorTreeProvider, AnchorNode, DirNode, FileNode } from './tree';
+import { DirBrowser } from './browser';
 
 export function activate(context: vscode.ExtensionContext): void {
   const store = new AnchorStore(context);
@@ -41,16 +42,25 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('irisAnchor.toggleLine', () => toggleLineAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.clearAll', () => clearAll(store)),
 
-    // 树节点跳转与删除（命令由 TreeItem.command / 右键菜单触发）
+    // 树节点跳转、删除与目录浏览
+    // 注意：view/item/context 菜单命令收到的参数是「树元素」本身，不是命令 arguments。
     vscode.commands.registerCommand('irisAnchor.gotoAnchor', (id: string) => gotoAnchor(store, id)),
     vscode.commands.registerCommand('irisAnchor.gotoFile', (args: { folder: string; relPath: string }) =>
       gotoFile(store, args)
     ),
-    vscode.commands.registerCommand('irisAnchor.removeAnchor', (id: string) => {
-      store.remove(id);
+    vscode.commands.registerCommand('irisAnchor.removeAnchor', (el: AnchorNode) => {
+      if (el && el.anchor) store.remove(el.anchor.id);
     }),
-    vscode.commands.registerCommand('irisAnchor.removeFileAll', (args: { folder: string; relPath: string }) => {
-      store.removeByFile(args.folder, args.relPath);
+    vscode.commands.registerCommand('irisAnchor.removeFileAll', (el: FileNode) => {
+      if (el && el.folder && el.relPath) store.removeByFile(el.folder, el.relPath);
+    }),
+    vscode.commands.registerCommand('irisAnchor.removeDirAll', (el: DirNode) => {
+      if (el && el.folder && el.dirPath) store.removeByDir(el.folder, el.dirPath);
+    }),
+    vscode.commands.registerCommand('irisAnchor.browseDir', (el: DirNode) => {
+      if (el && el.folder && el.dirPath) {
+        DirBrowser.createOrShow(context, resolveAnchorPath({ folder: el.folder, relPath: el.dirPath }));
+      }
     }),
 
     // 编辑器 / 文档事件：刷新上下文键与 gutter 图标

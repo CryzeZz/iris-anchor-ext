@@ -1,0 +1,129 @@
+/* 令牌层：把 VS Code 主题变量收敛成语义令牌，下游规则只引用令牌。 */
+:root {
+  --surface: var(--vscode-editor-background);
+  --surface-raised: var(--vscode-sideBar-background);
+  --text: var(--vscode-foreground);
+  --text-muted: var(--vscode-descriptionForeground);
+  --accent: var(--vscode-button-background);
+  --accent-fg: var(--vscode-button-foreground);
+  --accent-hover: var(--vscode-button-hoverBackground);
+  --line: var(--vscode-panel-border);
+  --table-line: var(--vscode-widget-border);
+  --row-hover: var(--vscode-list-hoverBackground);
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --radius-sm: 4px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: var(--sp-4);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  color: var(--text);
+  background: var(--surface);
+}
+
+header.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+header.toolbar .count {
+  color: var(--text-muted);
+  font-size: .9em;
+  margin-left: auto;
+}
+
+button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+button:hover { background: var(--accent-hover); }
+
+input {
+  flex: 1;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+input:focus { border-color: var(--accent); }
+
+.crumb {
+  color: var(--text-muted);
+  font-size: .85em;
+  margin-bottom: var(--sp-2);
+  word-break: break-all;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+th, td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--table-line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+th:nth-child(1) { width: 55%; }
+th:nth-child(2) { width: 25%; }
+th:nth-child(3) { width: 20%; }
+
+th {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: .9em;
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--text); }
+th .arrow { color: var(--accent); }
+
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--row-hover); }
+
+td.size { text-align: right; }
+
+td .icon {
+  display: inline-block;
+  width: 16px;
+  margin-right: 6px;
+  color: var(--accent);
+  text-align: center;
+}
+
+.empty {
+  display: none;
+  text-align: center;
+  padding: 32px;
+  color: var(--text-muted);
+}

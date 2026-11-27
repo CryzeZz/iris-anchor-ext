@@ -1,11 +1,12 @@
 /**
  * 侧边栏锚点树。
  *
- * 用 VS Code 原生 TreeView 承载，锚点按「目录 → 文件 → 锚点」组织成树：
+ * 用 VS Code 原生 TreeView 承载，锚点按「目录 → 文件 → 行锚点」组织成树：
  *   - 目录节点：中间层，可折叠，label 为目录名
  *   - 文件节点：可折叠（有行锚点时），点击跳转到该文件的第一个锚点
- *   - 锚点叶子：文件锚点（label「文件锚点」）或行锚点（label「第 N 行」+ 行内容摘要）
+ *   - 行锚点叶子：label「第 N 行」+ 行内容摘要
  *
+ * 文件级锚点不单独列子节点，而是直接体现在文件节点上（星标图标）。
  * 多工作区文件夹时顶层按文件夹分组；单文件夹时直接展示目录树。
  */
 
@@ -14,35 +15,30 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Anchor, AnchorStore, resolveAnchorPath } from './store';
 
-interface GroupNode {
+export interface GroupNode {
   kind: 'group';
   folder: string;
   name: string;
 }
-interface DirNode {
+export interface DirNode {
   kind: 'dir';
   folder: string;
   dirPath: string;
   name: string;
 }
-interface FileNode {
+export interface FileNode {
   kind: 'file';
   folder: string;
   relPath: string;
   name: string;
 }
-interface AnchorNode {
+export interface AnchorNode {
   kind: 'anchor';
   anchor: Anchor;
   lineText: string;
   missing: boolean;
 }
-type TreeNode = GroupNode | DirNode | FileNode | AnchorNode;
-
-interface DirEntry {
-  dirs: Map<string, DirEntry>;
-  files: Map<string, string>;
-}
+export type TreeNode = GroupNode | DirNode | FileNode | AnchorNode;
 
 const byName = (a: string, b: string): number => a.localeCompare(b);
 
@@ -75,13 +71,21 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           contextValue: 'dir',
           tooltip: el.dirPath,
         };
-      case 'file':
+      case 'file': {
+        const lineCount = this.store
+          .list()
+          .filter((a) => a.folder === el.folder && a.relPath === el.relPath && a.line !== null)
+          .length;
+        const hasFileAnchor = this.store.hasFile(el.folder, el.relPath);
         return {
           label: el.name,
-          collapsibleState: this.fileHasLineAnchor(el)
+          description: lineCount ? `${lineCount} 行` : undefined,
+          iconPath: hasFileAnchor
+            ? new vscode.ThemeIcon('star-full')
+            : new vscode.ThemeIcon('file'),
+          collapsibleState: lineCount
             ? vscode.TreeItemCollapsibleState.Collapsed
             : vscode.TreeItemCollapsibleState.None,
-          iconPath: new vscode.ThemeIcon('file'),
           contextValue: 'file',
           tooltip: el.relPath,
           command: {
@@ -90,15 +94,13 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
             arguments: [{ folder: el.folder, relPath: el.relPath }],
           },
         };
+      }
       case 'anchor': {
         const a = el.anchor;
-        const isFile = a.line === null;
         return {
-          label: isFile ? '文件锚点' : `第 ${a.line! + 1} 行`,
-          description: isFile ? '' : el.lineText,
-          iconPath: isFile
-            ? new vscode.ThemeIcon('star-full')
-            : new vscode.ThemeIcon('circle-filled'),
+          label: `第 ${a.line! + 1} 行`,
+          description: el.lineText,
+          iconPath: new vscode.ThemeIcon('circle-filled'),
           contextValue: 'anchor',
           tooltip: a.relPath,
           command: {
@@ -129,12 +131,6 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     }
   }
 
-  private fileHasLineAnchor(el: FileNode): boolean {
-    return this.store
-      .list()
-      .some((a) => a.folder === el.folder && a.relPath === el.relPath && a.line !== null);
-  }
-
   /** 某目录（dirPath 相对 folder，'' 表示 folder 根）下的直接子目录与文件。 */
   private childrenOfDir(folder: string, dirPath: string): TreeNode[] {
     const prefix = dirPath ? dirPath + '/' : '';
@@ -157,17 +153,19 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     return nodes;
   }
 
-  /** 某文件下的锚点叶子：文件锚点在前，行锚点按行号升序。 */
+  /** 某文件下的行锚点叶子（文件级锚点不单独成行，按行号升序）。 */
   private anchorsOfFile(el: FileNode): AnchorNode[] {
     const anchors = this.store
       .list()
-      .filter((a) => a.folder === el.folder && a.relPath === el.relPath)
-      .sort((a, b) => (a.line ?? -1) - (b.line ?? -1));
+      .filter((a) => a.folder === el.folder && a.relPath === el.relPath && a.line !== null)
+      .sort((a, b) => a.line! - b.line!);
 
     let lines: string[] | null = null;
-    if (anchors.some((a) => a.line !== null)) {
+    if (anchors.length) {
       try {
-        lines = fs.readFileSync(resolveAnchorPath({ folder: el.folder, relPath: el.relPath }), 'utf8').split('\n');
+        lines = fs
+          .readFileSync(resolveAnchorPath({ folder: el.folder, relPath: el.relPath }), 'utf8')
+          .split('\n');
       } catch {
         lines = null;
       }
@@ -177,9 +175,7 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       kind: 'anchor',
       anchor: a,
       lineText:
-        a.line !== null && lines && a.line < lines.length
-          ? lines[a.line].trim().slice(0, 80)
-          : '',
+        lines && a.line! < lines.length ? lines[a.line!].trim().slice(0, 80) : '',
       missing: !fs.existsSync(resolveAnchorPath(a)),
     }));
   }
