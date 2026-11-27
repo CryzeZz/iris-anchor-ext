@@ -56,14 +56,30 @@
     return (
       '<tr data-path="' + esc(x.name) + '" data-dir="' + (x.isDir ? '1' : '0') + '">' +
       '<td>' + icon + esc(x.name) + '</td>' +
+      '<td class="type">' + (x.isDir ? '目录' : extOf(x.name)) + '</td>' +
       '<td>' + fmtTime(x.mtime) + '</td>' +
       '<td class="size">' + (x.isDir ? '' : fmtSize(x.size)) + '</td>' +
+      '<td class="ops">' +
+      '<button class="op" data-op="name" title="复制文件名">复制名</button>' +
+      '<button class="op" data-op="path" title="复制完整路径">复制路径</button>' +
+      '</td>' +
       '</tr>'
     );
   }
 
-  // 行点击：目录进入下层，文件打开
+  // 行点击：目录进入下层，文件打开；操作按钮点击不触发行
   els.tbody.addEventListener('click', (e) => {
+    const btn = e.target.closest('button.op');
+    if (btn) {
+      const tr = btn.closest('tr');
+      const name = tr.dataset.path;
+      if (btn.dataset.op === 'name') {
+        vscode.postMessage({ type: 'copy', text: name });
+      } else {
+        vscode.postMessage({ type: 'copy', text: joinPath(state.path, name) });
+      }
+      return;
+    }
     const tr = e.target.closest('tr');
     if (!tr) return;
     const name = tr.dataset.path;
@@ -115,6 +131,12 @@
   }
   function pathSep(base) {
     return base.includes('\\') ? '\\' : '/';
+  }
+
+  function extOf(name) {
+    const i = name.lastIndexOf('.');
+    if (i <= 0 || i === name.length - 1) return '文件';
+    return name.slice(i + 1);
   }
 
   function fmtSize(n) {

@@ -90,9 +90,11 @@ th, td {
   white-space: nowrap;
 }
 
-th:nth-child(1) { width: 55%; }
-th:nth-child(2) { width: 25%; }
-th:nth-child(3) { width: 20%; }
+th:nth-child(1) { width: 38%; }
+th:nth-child(2) { width: 12%; }
+th:nth-child(3) { width: 22%; }
+th:nth-child(4) { width: 12%; }
+th:nth-child(5) { width: 16%; }
 
 th {
   color: var(--text-muted);
@@ -112,6 +114,17 @@ tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--row-hover); }
 
 td.size { text-align: right; }
+td.type { color: var(--text-muted); }
+
+td.ops { white-space: nowrap; }
+td.ops .op {
+  padding: 2px 8px;
+  margin-right: 4px;
+  font-size: .82em;
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+td.ops .op:hover { background: var(--vscode-button-secondaryHoverBackground); }
 
 td .icon {
   display: inline-block;

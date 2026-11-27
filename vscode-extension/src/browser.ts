@@ -85,6 +85,10 @@ export class DirBrowser {
       case 'open':
         await openFile(String(msg.path || ''));
         return;
+      case 'copy':
+        await vscode.env.clipboard.writeText(String(msg.text || ''));
+        vscode.window.setStatusBarMessage(`已复制：${String(msg.text || '')}`, 2500);
+        return;
       default:
         return;
     }
@@ -128,8 +132,10 @@ export class DirBrowser {
   <thead>
     <tr>
       <th data-key="name" class="sortable">名称 <span class="arrow"></span></th>
+      <th class="type">类型</th>
       <th data-key="mtime" class="sortable">修改时间 <span class="arrow"></span></th>
       <th data-key="size" class="sortable">大小 <span class="arrow"></span></th>
+      <th class="ops">操作</th>
     </tr>
   </thead>
   <tbody id="tbody"></tbody>
@@ -156,16 +162,20 @@ function listDir(dir: string): DirEntry[] {
     return items
       .map((d) => {
         const abs = path.join(dir, d.name);
+        let isDir = d.isDirectory();
         let size = 0;
         let mtime = 0;
         try {
+          // statSync 跟随 symlink / junction（mklink /D、mklink /J），
+          // 能正确识别「链接指向目录」的条目；Dirent.isDirectory() 不跟随链接。
           const st = fs.statSync(abs);
+          isDir = st.isDirectory();
           size = st.size;
           mtime = st.mtimeMs;
         } catch {
-          /* 读取失败按 0 处理 */
+          /* broken symlink 等读取失败：退回 dirent 的判断，大小/时间按 0 */
         }
-        return { name: d.name, isDir: d.isDirectory(), size, mtime };
+        return { name: d.name, isDir, size, mtime };
       })
       .sort((a, b) =>
         a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1
