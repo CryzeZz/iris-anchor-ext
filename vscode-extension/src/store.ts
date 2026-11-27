@@ -9,8 +9,8 @@
  *   - dir：指向整个目录（line 为 null）
  *   - line：指向文件的某一行（line 为 0 起）
  *
- * 路径用「工作区根路径 + 相对路径」记录，工作区移动后锚点仍能解析；
- * 不在任何工作区文件夹里的文件退化为绝对路径。
+ * 本地文件用「工作区根路径 + 相对路径」记录；远程资源（如 InterSystems 的 isfs://
+ * 虚拟文件系统）用完整 URI 记录。二者统一抽象成 AnchorLocation。
  */
 
 import * as vscode from 'vscode';
@@ -20,19 +20,32 @@ export type AnchorKind = 'file' | 'dir' | 'line';
 
 export interface Anchor {
   id: string;
-  /** 所在工作区文件夹的绝对路径；无工作区时为空串 */
+  /** 所在工作区文件夹的绝对路径；无工作区时为空串；远程资源为 scheme（如 isfs） */
   folder: string;
-  /** 相对该文件夹的路径（POSIX 分隔）；无工作区时为绝对路径 */
+  /** 相对该文件夹的路径（POSIX 分隔）；远程资源为去掉 scheme:// 的路径 */
   relPath: string;
   kind: AnchorKind;
   /** kind 为 line 时为 0 起行号，其余为 null */
   line: number | null;
+  /** 非 file 资源（如 isfs://）的完整 URI；本地 file 资源为 undefined */
+  uri?: string;
   /** 简短备注（预留，暂不写入） */
   note: string;
   createdAt: number;
 }
 
+/** 锚点的位置标识：本地 = folder + relPath，远程 = uri。 */
+export interface AnchorLocation {
+  folder: string;
+  relPath: string;
+  uri?: string;
+}
+
 const STORE_KEY = 'irisAnchor.anchors';
+
+function sameLoc(a: Anchor, loc: AnchorLocation): boolean {
+  return loc.uri ? a.uri === loc.uri : a.folder === loc.folder && a.relPath === loc.relPath;
+}
 
 export class AnchorStore {
   private anchors: Anchor[] = [];
@@ -58,60 +71,53 @@ export class AnchorStore {
     return this.anchors.find((a) => a.id === id);
   }
 
-  has(folder: string, relPath: string, kind: AnchorKind, line?: number): boolean {
+  /** 返回指向某个资源 URI（文件或目录）的全部锚点。 */
+  forUri(uri: vscode.Uri): Anchor[] {
+    const s = uri.toString();
+    return this.anchors.filter((a) => anchorToUri(a).toString() === s);
+  }
+
+  has(loc: AnchorLocation, kind: AnchorKind, line?: number): boolean {
     return this.anchors.some(
-      (a) =>
-        a.folder === folder &&
-        a.relPath === relPath &&
-        a.kind === kind &&
-        (kind !== 'line' || a.line === line)
+      (a) => sameLoc(a, loc) && a.kind === kind && (kind !== 'line' || a.line === line)
     );
   }
 
-  hasFile(folder: string, relPath: string): boolean {
-    return this.has(folder, relPath, 'file');
+  hasFile(loc: AnchorLocation): boolean {
+    return this.has(loc, 'file');
   }
 
-  hasLine(folder: string, relPath: string, line: number): boolean {
-    return this.has(folder, relPath, 'line', line);
+  hasLine(loc: AnchorLocation, line: number): boolean {
+    return this.has(loc, 'line', line);
   }
 
-  hasDir(folder: string, relPath: string): boolean {
-    return this.has(folder, relPath, 'dir');
+  hasDir(loc: AnchorLocation): boolean {
+    return this.has(loc, 'dir');
   }
 
   /** 添加文件锚点（line 为 null）或行锚点（line 为 0 起行号）；已存在则原样返回。 */
-  add(folder: string, relPath: string, line: number | null, note = ''): Anchor {
+  add(loc: AnchorLocation, line: number | null, note = ''): Anchor {
     const kind: AnchorKind = line === null ? 'file' : 'line';
-    return this.insert(folder, relPath, kind, kind === 'line' ? line : null, note);
+    return this.insert(loc, kind, kind === 'line' ? line : null, note);
   }
 
   /** 添加目录锚点；已存在则原样返回。 */
-  addDir(folder: string, relPath: string, note = ''): Anchor {
-    return this.insert(folder, relPath, 'dir', null, note);
+  addDir(loc: AnchorLocation, note = ''): Anchor {
+    return this.insert(loc, 'dir', null, note);
   }
 
-  private insert(
-    folder: string,
-    relPath: string,
-    kind: AnchorKind,
-    line: number | null,
-    note: string
-  ): Anchor {
+  private insert(loc: AnchorLocation, kind: AnchorKind, line: number | null, note: string): Anchor {
     const existing = this.anchors.find(
-      (a) =>
-        a.folder === folder &&
-        a.relPath === relPath &&
-        a.kind === kind &&
-        (kind !== 'line' || a.line === line)
+      (a) => sameLoc(a, loc) && a.kind === kind && (kind !== 'line' || a.line === line)
     );
     if (existing) return existing;
     const anchor: Anchor = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      folder,
-      relPath,
+      folder: loc.folder,
+      relPath: loc.relPath,
       kind,
       line,
+      uri: loc.uri,
       note,
       createdAt: Date.now(),
     };
@@ -131,17 +137,11 @@ export class AnchorStore {
   }
 
   /** 删除文件锚点（line 为 null）或行锚点（line 为 0 起）。 */
-  removeByLocation(folder: string, relPath: string, line: number | null): boolean {
+  removeByLocation(loc: AnchorLocation, line: number | null): boolean {
     const kind: AnchorKind = line === null ? 'file' : 'line';
     const before = this.anchors.length;
     this.anchors = this.anchors.filter(
-      (a) =>
-        !(
-          a.folder === folder &&
-          a.relPath === relPath &&
-          a.kind === kind &&
-          (kind !== 'line' || a.line === line)
-        )
+      (a) => !(sameLoc(a, loc) && a.kind === kind && (kind !== 'line' || a.line === line))
     );
     if (this.anchors.length !== before) {
       this.emit();
@@ -151,20 +151,21 @@ export class AnchorStore {
   }
 
   /** 删除某个文件的全部锚点（文件锚点 + 行锚点），返回删除数量。 */
-  removeByFile(folder: string, relPath: string): number {
+  removeByFile(loc: AnchorLocation): number {
     const before = this.anchors.length;
-    this.anchors = this.anchors.filter((a) => !(a.folder === folder && a.relPath === relPath));
+    this.anchors = this.anchors.filter((a) => !sameLoc(a, loc));
     const removed = before - this.anchors.length;
     if (removed) this.emit();
     return removed;
   }
 
   /** 删除某个目录（相对 folder）及其子树下的全部锚点（含目录锚点自身），返回删除数量。 */
-  removeByDir(folder: string, dirPath: string): number {
+  removeByDir(loc: AnchorLocation): number {
+    const dirPath = loc.relPath;
     const prefix = dirPath + '/';
     const before = this.anchors.length;
     this.anchors = this.anchors.filter(
-      (a) => !(a.folder === folder && (a.relPath === dirPath || a.relPath.startsWith(prefix)))
+      (a) => !(sameLoc(a, loc) || (a.folder === loc.folder && a.relPath.startsWith(prefix)))
     );
     const removed = before - this.anchors.length;
     if (removed) this.emit();
@@ -185,12 +186,11 @@ export class AnchorStore {
    * 返回是否发生了行号改动。
    */
   shiftLines(
-    folder: string,
-    relPath: string,
+    loc: AnchorLocation,
     changes: readonly vscode.TextDocumentContentChangeEvent[]
   ): boolean {
     const targets = this.anchors.filter(
-      (a) => a.folder === folder && a.relPath === relPath && a.kind === 'line'
+      (a) => sameLoc(a, loc) && a.kind === 'line'
     );
     if (!targets.length) return false;
 
@@ -238,17 +238,31 @@ function migrate(a: any): Anchor {
 
 // ---------------------------------------------------------------- 路径工具
 
-/** 把文档 URI 折算成「工作区文件夹 + 相对路径」。 */
-export function describePath(uri: vscode.Uri): { folder: string; relPath: string } {
-  const f = vscode.workspace.getWorkspaceFolder(uri);
-  if (f) {
-    const rel = path.relative(f.uri.fsPath, uri.fsPath);
-    return { folder: f.uri.fsPath, relPath: rel.split(path.sep).join('/') };
+/**
+ * 把资源 URI 折算成锚点位置。
+ * 本地 file 资源 → { folder, relPath }；远程资源（isfs 等）→ { folder: scheme, relPath: 去 scheme 的路径, uri }。
+ */
+export function describePath(uri: vscode.Uri): AnchorLocation {
+  if (uri.scheme === 'file') {
+    const f = vscode.workspace.getWorkspaceFolder(uri);
+    if (f) {
+      const rel = path.relative(f.uri.fsPath, uri.fsPath);
+      return { folder: f.uri.fsPath, relPath: rel.split(path.sep).join('/') };
+    }
+    return { folder: '', relPath: uri.fsPath };
   }
-  return { folder: '', relPath: uri.fsPath };
+  const s = uri.toString();
+  const relPath = s.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '');
+  return { folder: uri.scheme, relPath, uri: s };
 }
 
-/** 把「文件夹 + 相对路径」解析回绝对路径。 */
-export function resolveAnchorPath(a: Pick<Anchor, 'folder' | 'relPath'>): string {
-  return a.folder ? path.join(a.folder, ...a.relPath.split('/')) : a.relPath;
+/** 把锚点解析成可打开的资源 URI。 */
+export function anchorToUri(a: Anchor): vscode.Uri {
+  return locationToUri(a);
+}
+
+/** 把位置标识解析成资源 URI。 */
+export function locationToUri(loc: AnchorLocation): vscode.Uri {
+  if (loc.uri) return vscode.Uri.parse(loc.uri);
+  return vscode.Uri.file(loc.folder ? path.join(loc.folder, ...loc.relPath.split('/')) : loc.relPath);
 }

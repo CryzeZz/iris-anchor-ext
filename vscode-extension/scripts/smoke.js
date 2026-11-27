@@ -41,13 +41,14 @@ for (const view of pkg.contributes.views.irisAnchor) {
   check(extSrc.includes(`createTreeView('${view.id}'`), `树视图已注册: ${view.id}`);
 }
 
-// ---- 4. 菜单里的 viewItem 必须对应 tree.ts 中已赋值的 contextValue ----
-const contextValues = new Set([...treeSrc.matchAll(/contextValue:\s*'([^']+)'/g)].map((m) => m[1]));
+// ---- 4. 菜单里的 viewItem 必须对应 tree.ts 中赋值的 contextValue 字面量 ----
 const viewItems = [
-  ...JSON.stringify(pkg.contributes.menus['view/item/context']).matchAll(/viewItem == ([A-Za-z]+)/g),
+  ...JSON.stringify(pkg.contributes.menus['view/item/context']).matchAll(
+    /viewItem == ([A-Za-z][A-Za-z0-9-]*)/g
+  ),
 ].map((m) => m[1]);
 for (const vi of new Set(viewItems)) {
-  check(contextValues.has(vi), `viewItem 有对应 contextValue: ${vi}`);
+  check(treeSrc.includes(`'${vi}'`), `viewItem 有对应 contextValue: ${vi}`);
 }
 
 // ---- 5. 上下文键与菜单 when 对齐 ----

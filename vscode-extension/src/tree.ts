@@ -6,14 +6,14 @@
  *   - 文件节点：可折叠（有行锚点时），点击跳转到该文件的第一个锚点
  *   - 行锚点叶子：label「第 N 行」+ 行内容摘要
  *
- * 文件级锚点不单独列子节点，而是直接体现在文件节点上（星标图标）。
- * 多工作区文件夹时顶层按文件夹分组；单文件夹时直接展示目录树。
+ * 文件级 / 目录级锚点不单独列子节点，而是体现在节点图标上（星标）。
+ * 本地文件与远程资源（如 isfs://）统一处理：远程资源按 folder=scheme 分组。
  */
 
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Anchor, AnchorStore, resolveAnchorPath } from './store';
+import { Anchor, AnchorStore, locationToUri } from './store';
 
 export interface GroupNode {
   kind: 'group';
@@ -25,12 +25,14 @@ export interface DirNode {
   folder: string;
   dirPath: string;
   name: string;
+  uri?: string;
 }
 export interface FileNode {
   kind: 'file';
   folder: string;
   relPath: string;
   name: string;
+  uri?: string;
 }
 export interface AnchorNode {
   kind: 'anchor';
@@ -41,6 +43,21 @@ export interface AnchorNode {
 export type TreeNode = GroupNode | DirNode | FileNode | AnchorNode;
 
 const byName = (a: string, b: string): number => a.localeCompare(b);
+
+/** folder 是否为 scheme（如 isfs / isfs-readonly），而非文件系统路径。 */
+function isSchemeFolder(folder: string): boolean {
+  return (
+    folder.length > 0 &&
+    !folder.includes('/') &&
+    !folder.includes('\\') &&
+    !/^[A-Za-z]:$/.test(folder)
+  );
+}
+
+/** 为「folder 下的相对路径」构造位置标识（远程资源补全 uri）。 */
+function locFor(folder: string, rel: string): { folder: string; relPath: string; uri?: string } {
+  return { folder, relPath: rel, uri: isSchemeFolder(folder) ? folder + '://' + rel : undefined };
+}
 
 export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   private _onDidChange = new vscode.EventEmitter<void>();
@@ -64,23 +81,21 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           contextValue: 'group',
         };
       case 'dir': {
-        const hasAnchor = this.store.list().some(
-          (a) => a.folder === el.folder && a.relPath === el.dirPath && a.kind === 'dir'
-        );
+        const anchors = this.store.forUri(locationToUri(locFor(el.folder, el.dirPath)));
+        const hasAnchor = anchors.some((a) => a.kind === 'dir');
         return {
           label: el.name,
           collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
           iconPath: hasAnchor ? new vscode.ThemeIcon('star-full') : new vscode.ThemeIcon('folder'),
-          contextValue: 'dir',
+          // 远程目录（isfs）不给本地磁盘浏览按钮，只保留删除
+          contextValue: isSchemeFolder(el.folder) ? 'dir-remote' : 'dir',
           tooltip: el.dirPath,
         };
       }
       case 'file': {
-        const lineCount = this.store
-          .list()
-          .filter((a) => a.folder === el.folder && a.relPath === el.relPath && a.kind === 'line')
-          .length;
-        const hasFileAnchor = this.store.hasFile(el.folder, el.relPath);
+        const anchors = this.store.forUri(locationToUri(locFor(el.folder, el.relPath)));
+        const lineCount = anchors.filter((a) => a.kind === 'line').length;
+        const hasFileAnchor = anchors.some((a) => a.kind === 'file');
         return {
           label: el.name,
           description: lineCount ? `${lineCount} 行` : undefined,
@@ -95,7 +110,7 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           command: {
             command: 'irisAnchor.gotoFile',
             title: '跳转到文件',
-            arguments: [{ folder: el.folder, relPath: el.relPath }],
+            arguments: [{ folder: el.folder, relPath: el.relPath, uri: el.uri }],
           },
         };
       }
@@ -156,43 +171,61 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     }
     const nodes: TreeNode[] = [];
     for (const d of [...dirs].sort(byName)) {
-      nodes.push({ kind: 'dir', folder, dirPath: prefix + d, name: d });
+      const full = prefix + d;
+      nodes.push({ kind: 'dir', folder, dirPath: full, name: d, uri: locFor(folder, full).uri });
     }
     for (const name of [...files.keys()].sort(byName)) {
-      nodes.push({ kind: 'file', folder, relPath: files.get(name)!, name });
+      const rel = files.get(name)!;
+      nodes.push({ kind: 'file', folder, relPath: rel, name, uri: locFor(folder, rel).uri });
     }
     return nodes;
   }
 
   /** 某文件下的行锚点叶子（文件级锚点不单独成行，按行号升序）。 */
-  private anchorsOfFile(el: FileNode): AnchorNode[] {
+  private async anchorsOfFile(el: FileNode): Promise<AnchorNode[]> {
+    const uri = locationToUri(locFor(el.folder, el.relPath));
     const anchors = this.store
-      .list()
-      .filter((a) => a.folder === el.folder && a.relPath === el.relPath && a.kind === 'line')
+      .forUri(uri)
+      .filter((a) => a.kind === 'line')
       .sort((a, b) => a.line! - b.line!);
 
     let lines: string[] | null = null;
     if (anchors.length) {
       try {
-        lines = fs
-          .readFileSync(resolveAnchorPath({ folder: el.folder, relPath: el.relPath }), 'utf8')
-          .split('\n');
+        const text = await readText(uri);
+        lines = text.split('\n');
       } catch {
         lines = null;
       }
     }
+    const missing = !(await exists(uri));
 
     return anchors.map((a) => ({
       kind: 'anchor',
       anchor: a,
-      lineText:
-        lines && a.line! < lines.length ? lines[a.line!].trim().slice(0, 80) : '',
-      missing: !fs.existsSync(resolveAnchorPath(a)),
+      lineText: lines && a.line! < lines.length ? lines[a.line!].trim().slice(0, 80) : '',
+      missing,
     }));
   }
 }
 
 function folderName(folder: string): string {
   if (!folder) return '无工作区';
-  return path.basename(folder);
+  return isSchemeFolder(folder) ? folder : path.basename(folder);
+}
+
+async function readText(uri: vscode.Uri): Promise<string> {
+  if (uri.scheme === 'file') return fs.readFileSync(uri.fsPath, 'utf8');
+  const bytes = await vscode.workspace.fs.readFile(uri);
+  return Buffer.from(bytes).toString('utf8');
+}
+
+async function exists(uri: vscode.Uri): Promise<boolean> {
+  if (uri.scheme === 'file') return fs.existsSync(uri.fsPath);
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return true;
+  } catch {
+    return false;
+  }
 }

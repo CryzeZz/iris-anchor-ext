@@ -2,11 +2,11 @@
  * 行锚点的 gutter 图标。
  *
  * VS Code 的 gutter 图标不支持直接点击，这里只做「哪些行有锚点」的可视标记。
- * 添加 / 移除通过右键菜单、命令面板或快捷键完成，删除和跳转在锚点面板里做。
+ * 添加 / 移除通过右键菜单、命令面板或快捷键完成，删除和跳转在侧边栏树里做。
  */
 
 import * as vscode from 'vscode';
-import { AnchorStore, describePath } from './store';
+import { AnchorStore } from './store';
 
 export class DecorationManager implements vscode.Disposable {
   private gutter: vscode.TextEditorDecorationType;
@@ -29,16 +29,12 @@ export class DecorationManager implements vscode.Disposable {
   }
 
   private apply(ed: vscode.TextEditor): void {
-    if (ed.document.uri.scheme !== 'file') {
-      ed.setDecorations(this.gutter, []);
-      return;
-    }
-    const { folder, relPath } = describePath(ed.document.uri);
     const ranges: vscode.Range[] = [];
-    for (const a of this.store.list()) {
-      if (a.folder !== folder || a.relPath !== relPath || a.line === null) continue;
-      if (a.line < 0 || a.line >= ed.document.lineCount) continue;
-      ranges.push(new vscode.Range(a.line, 0, a.line, 0));
+    for (const a of this.store.forUri(ed.document.uri)) {
+      if (a.kind !== 'line') continue;
+      const line = a.line!;
+      if (line < 0 || line >= ed.document.lineCount) continue;
+      ranges.push(new vscode.Range(line, 0, line, 0));
     }
     ed.setDecorations(this.gutter, ranges);
   }

@@ -77,6 +77,16 @@ npm run compile     # 或 npm run watch
 
 目录锚点在树里会「带出」该目录节点（即使其下没有其它锚点）；删除走目录节点的 `removeDirAll`，其范围含目录锚点自身（`relPath === dirPath`）与子树。
 
+### 支持 isfs 远程资源（InterSystems）
+
+InterSystems 的 vscode-objectscript 扩展用自定义 `FileSystemProvider` 把远程命名空间映射成虚拟文件系统，scheme 为 `isfs` 与 `isfs-readonly`。锚点对这些资源同样可用，关键是把「位置标识」从「磁盘路径」泛化成 `AnchorLocation { folder, relPath, uri? }`：
+
+- **标识**：本地 file 资源 `{ folder, relPath }`；远程资源 `{ folder: scheme, relPath: 去 scheme:// 的路径, uri: 完整 URI }`。`describePath` 统一产出，`sameLoc` 判等时远程按 `uri`、本地按 `folder+relPath`。
+- **跳转 / 存在性**：`anchorToUri` / `locationToUri` 还原成 `Uri`，`openTextDocument(uri)` 打开（走 FileSystemProvider），`uriExists` 对远程用 `workspace.fs.stat` 而非 `fs.existsSync`。
+- **目录判定**：`addAnchorFromUri` 对远程用 `workspace.fs.stat(uri).type` 判断目录/文件，本地用 `fs.statSync`。
+- **树展示**：远程按 `folder=scheme` 分组（如 `isfs`），`relPath` 去 scheme 后按 `/` 拆目录层级；远程目录节点 `contextValue` 为 `dir-remote`，不显示本地磁盘浏览按钮。
+- 菜单 `when` 里的 `resourceScheme == file` 放宽为 `resourceScheme =~ /^(file|isfs|isfs-readonly)$/`，编辑器标题栏星标、右键行锚点、gutter 图标、行号漂移都对远程文件生效。
+
 ### 目录浏览面板
 
 `browser.ts` 的 `DirBrowser` 从目录节点打开，在主窗口用 webview 表格列出磁盘目录内容。前端 `browser.js` 纯内存做排序（点表头）与过滤（输入框），目录点击发 `navigate`、文件点击发 `open`、返回发 `up`；扩展侧 `listDir` 用 `fs.readdirSync({ withFileTypes })` + `statSync` 取名称/大小/时间，`openFile` 打开文档。只读，不写任何文件。
