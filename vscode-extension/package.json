@@ -1,0 +1,135 @@
+{
+  "name": "iris-anchor",
+  "displayName": "iris anchor",
+  "description": "在当前工作区维护锚点目录：给文件或某一行打锚点，从侧边栏面板集中查看、跳转与删除",
+  "version": "1.0.0",
+  "publisher": "CryzeZz",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CryzeZz/iris-anchor-ext.git",
+    "directory": "vscode-extension"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "icon": "media/icon-marketplace.png",
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:irisAnchor.openPanel",
+    "onView:irisAnchor.welcome"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "irisAnchor",
+          "title": "iris anchor",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "irisAnchor": [
+        {
+          "id": "irisAnchor.welcome",
+          "name": "锚点",
+          "type": "webview"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "irisAnchor.welcome",
+        "contents": "在这里管理当前工作区的锚点。\n\n[打开锚点面板](command:irisAnchor.openPanel)\n\n在编辑器标题栏点星标给文件打锚点，或在某一行右键添加行锚点。"
+      }
+    ],
+    "commands": [
+      {
+        "command": "irisAnchor.openPanel",
+        "title": "打开锚点面板",
+        "category": "iris anchor"
+      },
+      {
+        "command": "irisAnchor.addFile",
+        "title": "添加文件锚点",
+        "category": "iris anchor"
+      },
+      {
+        "command": "irisAnchor.removeFile",
+        "title": "移除文件锚点",
+        "category": "iris anchor"
+      },
+      {
+        "command": "irisAnchor.addLine",
+        "title": "在此行添加锚点",
+        "category": "iris anchor"
+      },
+      {
+        "command": "irisAnchor.removeLine",
+        "title": "移除此行锚点",
+        "category": "iris anchor"
+      },
+      {
+        "command": "irisAnchor.toggleLine",
+        "title": "添加/移除当前行锚点",
+        "category": "iris anchor"
+      },
+      {
+        "command": "irisAnchor.clearAll",
+        "title": "清空全部锚点",
+        "category": "iris anchor"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "irisAnchor.addFile",
+          "when": "resourceScheme == file && !irisAnchor.fileAnchored",
+          "group": "navigation@1",
+          "icon": "$(star-empty)"
+        },
+        {
+          "command": "irisAnchor.removeFile",
+          "when": "resourceScheme == file && irisAnchor.fileAnchored",
+          "group": "navigation@1",
+          "icon": "$(star-full)"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "irisAnchor.addLine",
+          "when": "editorTextFocus && resourceScheme == file && !irisAnchor.lineAnchored",
+          "group": "navigation@1"
+        },
+        {
+          "command": "irisAnchor.removeLine",
+          "when": "editorTextFocus && resourceScheme == file && irisAnchor.lineAnchored",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "irisAnchor.toggleLine",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k",
+        "when": "editorTextFocus"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile",
+    "package": "npx --yes @vscode/vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

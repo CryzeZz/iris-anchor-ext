@@ -1,0 +1,169 @@
+/* 令牌层：把 VS Code 主题变量收敛成一组语义令牌，下游规则只引用令牌。 */
+:root {
+  --surface: var(--vscode-editor-background);
+  --surface-raised: var(--vscode-sideBar-background);
+  --text: var(--vscode-foreground);
+  --text-muted: var(--vscode-descriptionForeground);
+  --accent: var(--vscode-button-background);
+  --accent-fg: var(--vscode-button-foreground);
+  --accent-hover: var(--vscode-button-hoverBackground);
+  --line: var(--vscode-panel-border);
+  --danger: var(--vscode-errorForeground);
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --radius-sm: 4px;
+  --radius: 6px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: var(--sp-4);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  color: var(--text);
+  background: var(--surface);
+}
+
+header.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+header.toolbar .count {
+  font-weight: 600;
+}
+
+header.toolbar .folder {
+  color: var(--text-muted);
+  font-size: .9em;
+}
+
+header.toolbar .spacer { flex: 1; }
+
+button {
+  padding: 5px 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+button:hover { background: var(--accent-hover); }
+
+button.sec {
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+button.sec:hover { background: var(--vscode-button-secondaryHoverBackground); }
+
+.empty {
+  text-align: center;
+  padding: 48px var(--sp-4);
+  color: var(--text-muted);
+}
+
+.empty .ph-title {
+  font-size: 1.1em;
+  color: var(--text);
+  margin-bottom: var(--sp-2);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.item:hover {
+  border-color: var(--accent);
+}
+
+.item .type {
+  flex: none;
+  width: 18px;
+  text-align: center;
+  color: var(--accent);
+}
+
+.item .main {
+  flex: 1;
+  min-width: 0;
+}
+
+.item .title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.item .name {
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.item .badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: .82em;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.item .badge.file {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--line);
+}
+
+.item .note {
+  color: var(--text-muted);
+  font-size: .9em;
+}
+
+.item .dir,
+.item .meta {
+  color: var(--text-muted);
+  font-size: .85em;
+  margin-top: 2px;
+  word-break: break-all;
+}
+
+.item .del {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  line-height: 1;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+}
+
+.item .del:hover {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--danger);
+}

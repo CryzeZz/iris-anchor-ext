@@ -1,0 +1,6 @@
+# 助手工作数据
+.workbuddydonghua/
+
+# 系统文件
+.DS_Store
+Thumbs.db
