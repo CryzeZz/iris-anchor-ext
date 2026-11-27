@@ -1,11 +1,18 @@
 import * as vscode from 'vscode';
-import { AnchorStore, describePath } from './store';
+import * as fs from 'fs';
+import { AnchorStore, describePath, resolveAnchorPath } from './store';
 import { DecorationManager } from './decorations';
-import { AnchorPanel } from './panel';
+import { AnchorTreeProvider } from './tree';
 
 export function activate(context: vscode.ExtensionContext): void {
   const store = new AnchorStore(context);
   const decorations = new DecorationManager(store, context.extensionUri);
+  const treeProvider = new AnchorTreeProvider(store);
+
+  const tree = vscode.window.createTreeView('irisAnchor.anchors', {
+    treeDataProvider: treeProvider,
+    showCollapseAll: true,
+  });
 
   // 上下文键：驱动标题栏星标 / 右键菜单在「添加」与「移除」之间切换
   const updateContext = (): void => {
@@ -25,9 +32,8 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('irisAnchor.openPanel', () => {
-      AnchorPanel.createOrShow(context, store);
-    }),
+    tree,
+
     vscode.commands.registerCommand('irisAnchor.addFile', () => addFileAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.removeFile', () => removeFileAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.addLine', () => addLineAnchor(store)),
@@ -35,8 +41,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('irisAnchor.toggleLine', () => toggleLineAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.clearAll', () => clearAll(store)),
 
-    vscode.window.registerWebviewViewProvider('irisAnchor.welcome', new SidebarWelcomeProvider(store), {
-      webviewOptions: { retainContextWhenHidden: true },
+    // 树节点跳转与删除（命令由 TreeItem.command / 右键菜单触发）
+    vscode.commands.registerCommand('irisAnchor.gotoAnchor', (id: string) => gotoAnchor(store, id)),
+    vscode.commands.registerCommand('irisAnchor.gotoFile', (args: { folder: string; relPath: string }) =>
+      gotoFile(store, args)
+    ),
+    vscode.commands.registerCommand('irisAnchor.removeAnchor', (id: string) => {
+      store.remove(id);
+    }),
+    vscode.commands.registerCommand('irisAnchor.removeFileAll', (args: { folder: string; relPath: string }) => {
+      store.removeByFile(args.folder, args.relPath);
     }),
 
     // 编辑器 / 文档事件：刷新上下文键与 gutter 图标
@@ -144,73 +158,46 @@ function clearAll(store: AnchorStore): void {
   void vscode.window.showInformationMessage(`已清空 ${n} 个锚点`);
 }
 
-// ---------------------------------------------------------------- 侧边栏
-
-/**
- * 侧边栏欢迎视图：显示当前锚点数量，提供「打开锚点面板」和「清空」两个入口。
- *
- * 为什么不直接用 viewsWelcome 的静态文案：静态文案不能显示「当前有几个锚点」，
- * 而数量是这个插件最直观的状态。这里顺带把计数显示出来，用户点开侧边栏就知道
- * 自己打了多少锚点。
- */
-class SidebarWelcomeProvider implements vscode.WebviewViewProvider {
-  constructor(private store: AnchorStore) {}
-
-  resolveWebviewView(view: vscode.WebviewView): void {
-    // 必须开 enableScripts：按钮靠内联脚本 postMessage 回扩展侧。
-    view.webview.options = { enableScripts: true };
-    view.webview.html = this.render();
-
-    const sub = this.store.onChange(() => {
-      view.webview.html = this.render();
-    });
-
-    view.webview.onDidReceiveMessage((m: { type?: string }) => {
-      if (m?.type === 'open') void vscode.commands.executeCommand('irisAnchor.openPanel');
-      if (m?.type === 'clear') void vscode.commands.executeCommand('irisAnchor.clearAll');
-    });
-
-    view.onDidDispose(() => sub.dispose());
+async function gotoAnchor(store: AnchorStore, id: string): Promise<void> {
+  const a = store.get(id);
+  if (!a) return;
+  const p = resolveAnchorPath(a);
+  if (!fs.existsSync(p)) {
+    const choice = await vscode.window.showWarningMessage(
+      `锚点指向的文件已不存在：${a.relPath}`,
+      '移除该锚点'
+    );
+    if (choice === '移除该锚点') store.remove(id);
+    return;
   }
-
-  private render(): string {
-    const count = this.store.list().length;
-    const status = count
-      ? `<p class="ok">当前 ${count} 个锚点</p>`
-      : `<p class="warn">还没有锚点</p>
-         <p class="dim">在编辑器标题栏点星标，或在某一行右键添加。</p>`;
-
-    return `<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
-<style>
-  body{font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);
-       color:var(--vscode-foreground);padding:12px 14px;margin:0;line-height:1.6}
-  h3{margin:0 0 10px;font-size:1.05em;font-weight:600}
-  p{margin:6px 0}
-  .dim{color:var(--vscode-descriptionForeground);font-size:.9em;word-break:break-all}
-  .ok{color:var(--vscode-testing-iconPassed,#3fb950)}
-  .warn{color:var(--vscode-editorWarning-foreground,#d7ba7d)}
-  button{width:100%;margin-top:10px;padding:6px 10px;border:none;border-radius:2px;cursor:pointer;
-         font-family:inherit;font-size:inherit;
-         background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
-  button:hover{background:var(--vscode-button-hoverBackground)}
-  button.sec{background:var(--vscode-button-secondaryBackground);
-             color:var(--vscode-button-secondaryForeground)}
-  button.sec:hover{background:var(--vscode-button-secondaryHoverBackground)}
-</style></head><body>
-  <h3>锚点</h3>
-  ${status}
-  <button id="open">打开锚点面板</button>
-  <button id="clear" class="sec">清空全部锚点</button>
-  <script>
-    const api = acquireVsCodeApi();
-    document.getElementById('open').onclick = () => api.postMessage({ type: 'open' });
-    document.getElementById('clear').onclick = () => api.postMessage({ type: 'clear' });
-  </script>
-</body></html>`;
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
+  const editor = await vscode.window.showTextDocument(doc, { preview: false });
+  if (a.line !== null) {
+    const line = Math.min(a.line, Math.max(0, doc.lineCount - 1));
+    editor.selection = new vscode.Selection(line, 0, line, 0);
+    editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.InCenter);
   }
 }
 
+async function gotoFile(store: AnchorStore, args: { folder: string; relPath: string }): Promise<void> {
+  const p = resolveAnchorPath(args);
+  if (!fs.existsSync(p)) {
+    void vscode.window.showWarningMessage(`文件已不存在：${args.relPath}`);
+    return;
+  }
+  // 有锚点则跳到第一个（文件锚点优先，其次最小行号），否则只打开文件
+  const anchors = store
+    .list()
+    .filter((a) => a.folder === args.folder && a.relPath === args.relPath)
+    .sort((a, b) => (a.line ?? -1) - (b.line ?? -1));
+  if (anchors.length) {
+    await gotoAnchor(store, anchors[0].id);
+    return;
+  }
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
+  await vscode.window.showTextDocument(doc, { preview: false });
+}
+
 export function deactivate(): void {
-  /* 会话由 Webview 面板在 dispose 时注销 */
+  /* 无需要清理的全局状态 */
 }

@@ -1,6 +1,6 @@
 # iris anchor
 
-Maintain an anchor directory for the current workspace in VS Code: mark a file or a specific line, then view, jump to, and remove anchors from a sidebar panel.
+Maintain an anchor directory for the current workspace in VS Code: mark a file or a specific line, then view, jump to, and remove anchors from a tree view in the sidebar.
 
 Anchors are stored per workspace (or opened folder) and persist across restarts. They live in VS Code workspace state, not in the project directory, so they are never committed to git.
 
@@ -18,13 +18,23 @@ Lines that have a line anchor show a small blue anchor icon in the gutter.
 
 ## Viewing and removing
 
-Click the anchor icon in the activity bar to open the sidebar, which shows the current anchor count. Click `打开锚点面板` to open the anchor list in the editor area.
+Click the anchor icon in the activity bar; the sidebar shows all anchors as a tree:
 
-Each entry shows the file name, relative path, line number (for line anchors) and creation time:
+```
+└─ src/
+   ├─ store.ts
+   │   ├─ 文件锚点
+   │   ├─ 第 12 行  export class AnchorStore {
+   │   └─ 第 45 行  removeByFile(...)
+   └─ panel.ts
+       └─ 第 3 行
+```
 
-- Click an entry to jump to that file (line anchors position to the exact line)
-- Click the `×` on the right to remove a single anchor
-- Click `清空全部` to remove all anchors
+- Directory and file nodes collapse and expand; files are organized by directory, with line anchors nested under their file
+- Click a file node to jump to its first anchor, or a line anchor to go to that exact line
+- Line anchors show a snippet of the line content to help you recognize them
+- Hover a node to reveal a delete icon: anchor nodes delete one anchor, file nodes delete all anchors of that file; right-click works too
+- The `清空全部` button at the top of the tree removes every anchor
 
 When you edit a file, line anchors below the edited region shift along with the change, so they don't drift after inserting or deleting lines.
 

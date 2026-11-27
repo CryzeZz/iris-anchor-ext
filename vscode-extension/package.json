@@ -1,8 +1,8 @@
 {
   "name": "iris-anchor",
   "displayName": "iris anchor",
-  "description": "在当前工作区维护锚点目录：给文件或某一行打锚点，从侧边栏面板集中查看、跳转与删除",
-  "version": "1.0.0",
+  "description": "在当前工作区维护锚点目录：给文件或某一行打锚点，在侧边栏以树形结构查看、跳转与删除",
+  "version": "1.1.0",
   "publisher": "CryzeZz",
   "repository": {
     "type": "git",
@@ -18,8 +18,7 @@
   "icon": "media/icon-marketplace.png",
   "activationEvents": [
     "onStartupFinished",
-    "onCommand:irisAnchor.openPanel",
-    "onView:irisAnchor.welcome"
+    "onView:irisAnchor.anchors"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -35,24 +34,18 @@
     "views": {
       "irisAnchor": [
         {
-          "id": "irisAnchor.welcome",
-          "name": "锚点",
-          "type": "webview"
+          "id": "irisAnchor.anchors",
+          "name": "锚点"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "irisAnchor.welcome",
-        "contents": "在这里管理当前工作区的锚点。\n\n[打开锚点面板](command:irisAnchor.openPanel)\n\n在编辑器标题栏点星标给文件打锚点，或在某一行右键添加行锚点。"
+        "view": "irisAnchor.anchors",
+        "contents": "还没有锚点。\n\n在编辑器标题栏点星标给文件打锚点，或在某一行右键选择「在此行添加锚点」。\n\n[清空全部锚点](command:irisAnchor.clearAll)"
       }
     ],
     "commands": [
-      {
-        "command": "irisAnchor.openPanel",
-        "title": "打开锚点面板",
-        "category": "iris anchor"
-      },
       {
         "command": "irisAnchor.addFile",
         "title": "添加文件锚点",
@@ -81,10 +74,40 @@
       {
         "command": "irisAnchor.clearAll",
         "title": "清空全部锚点",
-        "category": "iris anchor"
+        "category": "iris anchor",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "irisAnchor.removeAnchor",
+        "title": "删除锚点",
+        "icon": "$(close)"
+      },
+      {
+        "command": "irisAnchor.removeFileAll",
+        "title": "删除该文件全部锚点",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
+      "view/title": [
+        {
+          "command": "irisAnchor.clearAll",
+          "when": "view == irisAnchor.anchors",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "irisAnchor.removeAnchor",
+          "when": "view == irisAnchor.anchors && viewItem == anchor",
+          "group": "inline"
+        },
+        {
+          "command": "irisAnchor.removeFileAll",
+          "when": "view == irisAnchor.anchors && viewItem == file",
+          "group": "inline"
+        }
+      ],
       "editor/title": [
         {
           "command": "irisAnchor.addFile",

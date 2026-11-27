@@ -102,6 +102,15 @@ export class AnchorStore {
     return false;
   }
 
+  /** 删除某个文件的全部锚点（文件锚点 + 行锚点），返回删除数量。 */
+  removeByFile(folder: string, relPath: string): number {
+    const before = this.anchors.length;
+    this.anchors = this.anchors.filter((a) => !(a.folder === folder && a.relPath === relPath));
+    const removed = before - this.anchors.length;
+    if (removed) this.emit();
+    return removed;
+  }
+
   clear(): void {
     if (!this.anchors.length) return;
     this.anchors = [];
@@ -170,7 +179,7 @@ export function describePath(uri: vscode.Uri): { folder: string; relPath: string
   return { folder: '', relPath: uri.fsPath };
 }
 
-/** 把锚点解析回绝对路径。 */
-export function resolveAnchorPath(a: Anchor): string {
+/** 把「文件夹 + 相对路径」解析回绝对路径。 */
+export function resolveAnchorPath(a: Pick<Anchor, 'folder' | 'relPath'>): string {
   return a.folder ? path.join(a.folder, ...a.relPath.split('/')) : a.relPath;
 }
