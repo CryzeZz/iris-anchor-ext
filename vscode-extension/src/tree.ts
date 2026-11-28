@@ -4,16 +4,19 @@
  * 用 VS Code 原生 TreeView 承载，锚点按「目录 → 文件 → 行锚点」组织成树：
  *   - 目录节点：中间层，可折叠，label 为目录名
  *   - 文件节点：可折叠（有行锚点时），点击跳转到该文件的第一个锚点
- *   - 行锚点叶子：label「第 N 行」+ 行内容摘要
+ *   - 行锚点叶子：label「第 N 行」+ 行内容摘要（仅本地文件；远程资源只显示行号）
  *
  * 文件级 / 目录级锚点不单独列子节点，而是体现在节点图标上（星标）。
  * 本地文件与远程资源（如 isfs://）统一处理：远程资源按 folder=scheme 分组。
+ *
+ * 支持按标签过滤：setFilter(tag) 只显示带该标签的锚点，传 undefined 显示全部；
+ * 带标签的节点在 description 里以 #标签 形式标出。
  */
 
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Anchor, AnchorStore, locationToUri } from './store';
+import { Anchor, AnchorStore, locationToUri, anchorToUri } from './store';
 
 export interface GroupNode {
   kind: 'group';
@@ -63,12 +66,38 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   private _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this._onDidChange.event;
 
+  /** 当前标签过滤；undefined 表示显示全部。 */
+  private filterTag: string | undefined;
+
   constructor(private store: AnchorStore) {
     store.onChange(() => this.refresh());
   }
 
   refresh(): void {
     this._onDidChange.fire();
+  }
+
+  /** 设置标签过滤并刷新树。tag 传 undefined 表示显示全部。 */
+  setFilter(tag: string | undefined): void {
+    if (this.filterTag === tag) return;
+    this.filterTag = tag;
+    this.refresh();
+  }
+
+  get currentFilter(): string | undefined {
+    return this.filterTag;
+  }
+
+  /** 应用过滤后的锚点列表。 */
+  private visible(): Anchor[] {
+    const all = this.store.list();
+    return this.filterTag ? all.filter((a) => a.tag === this.filterTag) : all;
+  }
+
+  /** 应用过滤后，指向某个资源 URI 的锚点。 */
+  private anchorsFor(uri: vscode.Uri): Anchor[] {
+    const s = uri.toString();
+    return this.visible().filter((a) => anchorToUri(a).toString() === s);
   }
 
   getTreeItem(el: TreeNode): vscode.TreeItem {
@@ -81,10 +110,12 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           contextValue: 'group',
         };
       case 'dir': {
-        const anchors = this.store.forUri(locationToUri(locFor(el.folder, el.dirPath)));
+        const anchors = this.anchorsFor(locationToUri(locFor(el.folder, el.dirPath)));
         const hasAnchor = anchors.some((a) => a.kind === 'dir');
+        const dirTag = anchors.find((a) => a.kind === 'dir')?.tag;
         return {
           label: el.name,
+          description: dirTag ? `#${dirTag}` : undefined,
           collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
           iconPath: hasAnchor ? new vscode.ThemeIcon('star-full') : new vscode.ThemeIcon('folder'),
           // 远程目录（isfs）不给本地磁盘浏览按钮，只保留删除
@@ -93,12 +124,19 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
         };
       }
       case 'file': {
-        const anchors = this.store.forUri(locationToUri(locFor(el.folder, el.relPath)));
+        const anchors = this.anchorsFor(locationToUri(locFor(el.folder, el.relPath)));
         const lineCount = anchors.filter((a) => a.kind === 'line').length;
         const hasFileAnchor = anchors.some((a) => a.kind === 'file');
+        const fileTag = anchors.find((a) => a.kind === 'file')?.tag;
+        const description = [
+          lineCount ? vscode.l10n.t('{0} lines', lineCount) : undefined,
+          fileTag ? `#${fileTag}` : undefined,
+        ]
+          .filter((x): x is string => !!x)
+          .join('  ');
         return {
           label: el.name,
-          description: lineCount ? `${lineCount} 行` : undefined,
+          description: description || undefined,
           iconPath: hasFileAnchor
             ? new vscode.ThemeIcon('star-full')
             : new vscode.ThemeIcon('file'),
@@ -109,7 +147,7 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           tooltip: el.relPath,
           command: {
             command: 'irisAnchor.gotoFile',
-            title: '跳转到文件',
+            title: vscode.l10n.t('Jump to File'),
             arguments: [{ folder: el.folder, relPath: el.relPath, uri: el.uri }],
           },
         };
@@ -117,14 +155,14 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       case 'anchor': {
         const a = el.anchor;
         return {
-          label: `第 ${a.line! + 1} 行`,
-          description: el.lineText,
+          label: vscode.l10n.t('Line {0}', a.line! + 1),
+          description: el.lineText + (a.tag ? `  #${a.tag}` : ''),
           iconPath: new vscode.ThemeIcon('circle-filled'),
           contextValue: 'anchor',
           tooltip: a.relPath,
           command: {
             command: 'irisAnchor.gotoAnchor',
-            title: '跳转到锚点',
+            title: vscode.l10n.t('Jump to Anchor'),
             arguments: [a.id],
           },
         };
@@ -134,7 +172,7 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
 
   async getChildren(el?: TreeNode): Promise<TreeNode[]> {
     if (!el) {
-      const folders = [...new Set(this.store.list().map((a) => a.folder))];
+      const folders = [...new Set(this.visible().map((a) => a.folder))];
       if (folders.length <= 1) return this.childrenOfDir(folders[0] ?? '', '');
       return folders.map((f) => ({ kind: 'group', folder: f, name: folderName(f) }));
     }
@@ -155,7 +193,7 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     const prefix = dirPath ? dirPath + '/' : '';
     const dirs = new Set<string>();
     const files = new Map<string, string>();
-    for (const a of this.store.list()) {
+    for (const a of this.visible()) {
       if (a.folder !== folder || !a.relPath.startsWith(prefix)) continue;
       const rest = a.relPath.slice(prefix.length);
       if (a.kind === 'dir') {
@@ -184,21 +222,23 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   /** 某文件下的行锚点叶子（文件级锚点不单独成行，按行号升序）。 */
   private async anchorsOfFile(el: FileNode): Promise<AnchorNode[]> {
     const uri = locationToUri(locFor(el.folder, el.relPath));
-    const anchors = this.store
-      .forUri(uri)
+    const anchors = this.anchorsFor(uri)
       .filter((a) => a.kind === 'line')
       .sort((a, b) => a.line! - b.line!);
 
+    // 远程资源（isfs 等）不实时读文件、不探测存在性，避免网络/权限抖动；只显示行号。
+    const isRemote = uri.scheme !== 'file';
     let lines: string[] | null = null;
-    if (anchors.length) {
+    let missing = false;
+    if (!isRemote && anchors.length) {
       try {
         const text = await readText(uri);
         lines = text.split('\n');
       } catch {
         lines = null;
       }
+      missing = !(await exists(uri));
     }
-    const missing = !(await exists(uri));
 
     return anchors.map((a) => ({
       kind: 'anchor',
@@ -210,7 +250,7 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
 }
 
 function folderName(folder: string): string {
-  if (!folder) return '无工作区';
+  if (!folder) return vscode.l10n.t('No Workspace');
   return isSchemeFolder(folder) ? folder : path.basename(folder);
 }
 

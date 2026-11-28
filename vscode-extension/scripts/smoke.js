@@ -37,8 +37,10 @@ for (const [menuName, items] of Object.entries(pkg.contributes.menus)) {
 }
 
 // ---- 3. 视图已注册 ----
-for (const view of pkg.contributes.views.irisAnchor) {
-  check(extSrc.includes(`createTreeView('${view.id}'`), `树视图已注册: ${view.id}`);
+for (const [container, views] of Object.entries(pkg.contributes.views)) {
+  for (const view of views) {
+    check(extSrc.includes(`createTreeView('${view.id}'`), `树视图已注册: ${view.id} (${container})`);
+  }
 }
 
 // ---- 4. 菜单里的 viewItem 必须对应 tree.ts 中赋值的 contextValue 字面量 ----
@@ -59,7 +61,7 @@ for (const key of new Set(contextKeys)) {
 }
 
 // ---- 6. media 资源 ----
-for (const f of ['media/activity.svg', 'media/gutter.svg', 'media/icon-marketplace.png', 'media/browser.css', 'media/browser.js']) {
+for (const f of ['media/gutter.svg', 'media/iris-anchor@32.png', 'media/iris-anchor@256.png', 'media/browser.css', 'media/browser.js']) {
   check(fs.existsSync(path.join(root, f)), `资源存在: ${f}`);
 }
 

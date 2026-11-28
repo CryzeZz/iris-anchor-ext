@@ -8,8 +8,7 @@ A VS Code extension for keeping an anchor directory in your workspace: mark file
 
 | 文档 | 内容 |
 | --- | --- |
-| [README.md](vscode-extension/README.md) | 功能与使用说明（中文） |
-| [README.en.md](vscode-extension/README.en.md) | Features and usage (English) |
+| [README.md](vscode-extension/README.md) | 功能与使用说明（中英双语 / Features and usage, bilingual） |
 | [DEVELOPMENT.md](vscode-extension/DEVELOPMENT.md) | 实现要点、验证脚本、打包流程 |
 
 ## 安装
@@ -29,8 +28,8 @@ code --install-extension iris-anchor-1.0.0.vsix --force
 ```
 vscode-extension/
   src/         扩展主逻辑（TypeScript）
-  media/       面板前端（panel.js / panel.css）、图标
-  scripts/     生成市场图标的脚本
+  media/       目录浏览面板前端、图标系列（iris-anchor@*.png、gutter.svg）
+  scripts/     静态回归脚本
 ```
 
 扩展本体在 `vscode-extension/` 子目录，仓库根只放图标和这份入口说明。

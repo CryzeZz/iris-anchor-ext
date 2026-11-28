@@ -1,0 +1,21 @@
+{
+  "description": "在当前工作区维护锚点目录：给文件或某一行打锚点，支持标签分类与过滤，在资源管理器侧边栏以树形结构查看、跳转与删除",
+  "view.anchors": "锚点",
+  "welcome.anchors": "还没有锚点。\n\n在编辑器标题栏点星标给文件打锚点，或在某一行右键选择「在此行添加锚点」。\n\n[清空全部锚点](command:irisAnchor.clearAll)",
+  "cmd.addFile": "添加文件锚点",
+  "cmd.removeFile": "移除文件锚点",
+  "cmd.addLine": "在此行添加锚点",
+  "cmd.removeLine": "移除此行锚点",
+  "cmd.toggleLine": "添加/移除当前行锚点",
+  "cmd.clearAll": "清空全部锚点",
+  "cmd.filterByTag": "按标签过滤",
+  "cmd.clearFilter": "清除标签过滤",
+  "cmd.addFromExplorer": "添加锚点",
+  "cmd.addTaggedFromExplorer": "添加锚点（带标签）",
+  "cmd.addFileTagged": "带标签添加文件锚点",
+  "cmd.addLineTagged": "在此行添加锚点（带标签）",
+  "cmd.removeAnchor": "删除锚点",
+  "cmd.removeFileAll": "删除该文件全部锚点",
+  "cmd.removeDirAll": "删除该目录下全部锚点",
+  "cmd.browseDir": "浏览目录"
+}

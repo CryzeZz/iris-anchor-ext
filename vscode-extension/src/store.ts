@@ -29,8 +29,8 @@ export interface Anchor {
   line: number | null;
   /** 非 file 资源（如 isfs://）的完整 URI；本地 file 资源为 undefined */
   uri?: string;
-  /** 简短备注（预留，暂不写入） */
-  note: string;
+  /** 标签 / 分类；空或 undefined 表示无标签 */
+  tag?: string;
   createdAt: number;
 }
 
@@ -96,21 +96,28 @@ export class AnchorStore {
   }
 
   /** 添加文件锚点（line 为 null）或行锚点（line 为 0 起行号）；已存在则原样返回。 */
-  add(loc: AnchorLocation, line: number | null, note = ''): Anchor {
+  add(loc: AnchorLocation, line: number | null, tag?: string): Anchor {
     const kind: AnchorKind = line === null ? 'file' : 'line';
-    return this.insert(loc, kind, kind === 'line' ? line : null, note);
+    return this.insert(loc, kind, kind === 'line' ? line : null, tag);
   }
 
   /** 添加目录锚点；已存在则原样返回。 */
-  addDir(loc: AnchorLocation, note = ''): Anchor {
-    return this.insert(loc, 'dir', null, note);
+  addDir(loc: AnchorLocation, tag?: string): Anchor {
+    return this.insert(loc, 'dir', null, tag);
   }
 
-  private insert(loc: AnchorLocation, kind: AnchorKind, line: number | null, note: string): Anchor {
+  private insert(loc: AnchorLocation, kind: AnchorKind, line: number | null, tag?: string): Anchor {
     const existing = this.anchors.find(
       (a) => sameLoc(a, loc) && a.kind === kind && (kind !== 'line' || a.line === line)
     );
-    if (existing) return existing;
+    if (existing) {
+      // 显式传入 tag 且与现有不同时，更新标签（用于「带标签添加」覆盖已有锚点的标签）
+      if (tag !== undefined && existing.tag !== tag) {
+        existing.tag = tag || undefined;
+        this.emit();
+      }
+      return existing;
+    }
     const anchor: Anchor = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       folder: loc.folder,
@@ -118,12 +125,19 @@ export class AnchorStore {
       kind,
       line,
       uri: loc.uri,
-      note,
+      tag: tag || undefined,
       createdAt: Date.now(),
     };
     this.anchors.push(anchor);
     this.emit();
     return anchor;
+  }
+
+  /** 列出所有不重复的标签（非空），按本地语言排序。 */
+  tags(): string[] {
+    const set = new Set<string>();
+    for (const a of this.anchors) if (a.tag) set.add(a.tag);
+    return [...set].sort((a, b) => a.localeCompare(b));
   }
 
   remove(id: string): boolean {

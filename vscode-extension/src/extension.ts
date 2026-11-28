@@ -50,6 +50,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('irisAnchor.removeLine', () => removeLineAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.toggleLine', () => toggleLineAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.clearAll', () => clearAll(store)),
+    vscode.commands.registerCommand('irisAnchor.filterByTag', () => void filterByTag(store, treeProvider)),
+    vscode.commands.registerCommand('irisAnchor.clearFilter', () => {
+      treeProvider.setFilter(undefined);
+      void vscode.commands.executeCommand('setContext', 'irisAnchor.tagFilterActive', false);
+      void vscode.window.setStatusBarMessage(vscode.l10n.t('Anchors view: showing all'), 3000);
+    }),
 
     // 资源管理器右键添加锚点（本地文件/目录、isfs 远程类/目录都支持）
     vscode.commands.registerCommand('irisAnchor.addFromExplorer', (arg: unknown) => {
@@ -58,6 +64,18 @@ export function activate(context: vscode.ExtensionContext): void {
       );
       void Promise.all(uris.map((u) => addAnchorFromUri(store, u)));
     }),
+
+    // 带标签添加锚点（资源管理器右键、编辑器标题栏、编辑器右键行）
+    vscode.commands.registerCommand('irisAnchor.addTaggedFromExplorer', async (arg: unknown) => {
+      const uris: vscode.Uri[] = (Array.isArray(arg) ? arg : [arg]).filter(
+        (u): u is vscode.Uri => u instanceof vscode.Uri
+      );
+      const tag = await pickTag(store);
+      if (tag === undefined) return;
+      await Promise.all(uris.map((u) => addAnchorFromUri(store, u, tag)));
+    }),
+    vscode.commands.registerCommand('irisAnchor.addFileTagged', () => void addTaggedFileAnchor(store)),
+    vscode.commands.registerCommand('irisAnchor.addLineTagged', () => void addTaggedLineAnchor(store)),
 
     // 树节点跳转、删除与目录浏览
     // 注意：view/item/context 菜单命令收到的参数是「树元素」本身，不是命令 arguments。
@@ -116,7 +134,9 @@ export function activate(context: vscode.ExtensionContext): void {
 function activeFileEditor(): vscode.TextEditor | undefined {
   const ed = vscode.window.activeTextEditor;
   if (!ed || !ANCHORABLE.has(ed.document.uri.scheme)) {
-    void vscode.window.showWarningMessage('请先打开一个可锚定的文件再添加锚点');
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t('Open an anchorable file first, then add an anchor.')
+    );
     return undefined;
   }
   return ed;
@@ -127,11 +147,15 @@ function addFileAnchor(store: AnchorStore): void {
   if (!ed) return;
   const loc = describePath(ed.document.uri);
   if (store.hasFile(loc)) {
-    void vscode.window.showInformationMessage('该文件已有锚点');
+    void vscode.window.showInformationMessage(vscode.l10n.t('This file is already anchored.'));
     return;
   }
   store.add(loc, null);
-  void vscode.window.setStatusBarMessage(`已添加文件锚点：${loc.relPath.split('/').pop()}`, 2000);
+  const name = loc.relPath.split('/').pop() || loc.relPath;
+  void vscode.window.setStatusBarMessage(
+    vscode.l10n.t('Added file anchor: {0}', name),
+    2000
+  );
 }
 
 function removeFileAnchor(store: AnchorStore): void {
@@ -139,7 +163,11 @@ function removeFileAnchor(store: AnchorStore): void {
   if (!ed) return;
   const loc = describePath(ed.document.uri);
   store.removeByLocation(loc, null);
-  void vscode.window.setStatusBarMessage(`已移除文件锚点：${loc.relPath.split('/').pop()}`, 2000);
+  const name = loc.relPath.split('/').pop() || loc.relPath;
+  void vscode.window.setStatusBarMessage(
+    vscode.l10n.t('Removed file anchor: {0}', name),
+    2000
+  );
 }
 
 function addLineAnchor(store: AnchorStore): void {
@@ -148,11 +176,11 @@ function addLineAnchor(store: AnchorStore): void {
   const loc = describePath(ed.document.uri);
   const line = ed.selection.active.line;
   if (store.hasLine(loc, line)) {
-    void vscode.window.showInformationMessage('该行已有锚点');
+    void vscode.window.showInformationMessage(vscode.l10n.t('This line is already anchored.'));
     return;
   }
   store.add(loc, line);
-  void vscode.window.setStatusBarMessage(`已在第 ${line + 1} 行添加锚点`, 2000);
+  void vscode.window.setStatusBarMessage(vscode.l10n.t('Added anchor at line {0}', line + 1), 2000);
 }
 
 function removeLineAnchor(store: AnchorStore): void {
@@ -161,7 +189,7 @@ function removeLineAnchor(store: AnchorStore): void {
   const loc = describePath(ed.document.uri);
   const line = ed.selection.active.line;
   store.removeByLocation(loc, line);
-  void vscode.window.setStatusBarMessage(`已移除第 ${line + 1} 行锚点`, 2000);
+  void vscode.window.setStatusBarMessage(vscode.l10n.t('Removed anchor at line {0}', line + 1), 2000);
 }
 
 function toggleLineAnchor(store: AnchorStore): void {
@@ -177,9 +205,11 @@ function toggleLineAnchor(store: AnchorStore): void {
 }
 
 /** 资源管理器右键：按文件 / 目录分别添加文件锚点或目录锚点（本地与 isfs 通用）。 */
-async function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri): Promise<void> {
+async function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri, tag?: string): Promise<void> {
   if (!ANCHORABLE.has(uri.scheme)) {
-    void vscode.window.showWarningMessage('仅支持给本地文件/目录或 isfs 资源添加锚点');
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t('Anchors can only be added to local files/folders or isfs resources.')
+    );
     return;
   }
   let isDir = false;
@@ -187,7 +217,7 @@ async function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri): Promise<vo
     try {
       isDir = fs.statSync(uri.fsPath).isDirectory();
     } catch {
-      void vscode.window.showWarningMessage(`路径不存在：${uri.fsPath}`);
+      void vscode.window.showWarningMessage(vscode.l10n.t('Path does not exist: {0}', uri.fsPath));
       return;
     }
   } else {
@@ -195,7 +225,7 @@ async function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri): Promise<vo
       const st = await vscode.workspace.fs.stat(uri);
       isDir = (st.type & vscode.FileType.Directory) !== 0;
     } catch {
-      void vscode.window.showWarningMessage(`无法访问资源：${uri.toString()}`);
+      void vscode.window.showWarningMessage(vscode.l10n.t('Cannot access resource: {0}', uri.toString()));
       return;
     }
   }
@@ -203,30 +233,131 @@ async function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri): Promise<vo
   const loc = describePath(uri);
   const name = loc.relPath.split('/').pop() || loc.relPath;
   if (isDir) {
-    if (store.hasDir(loc)) {
-      void vscode.window.showInformationMessage('该目录已有锚点');
+    if (tag === undefined && store.hasDir(loc)) {
+      void vscode.window.showInformationMessage(vscode.l10n.t('This folder is already anchored.'));
       return;
     }
-    store.addDir(loc);
-    void vscode.window.setStatusBarMessage(`已添加目录锚点：${name}`, 2000);
+    store.addDir(loc, tag);
+    void vscode.window.setStatusBarMessage(
+      tag
+        ? vscode.l10n.t('Added folder anchor (#{0}): {1}', tag, name)
+        : vscode.l10n.t('Added folder anchor: {0}', name),
+      2000
+    );
   } else {
-    if (store.hasFile(loc)) {
-      void vscode.window.showInformationMessage('该文件已有锚点');
+    if (tag === undefined && store.hasFile(loc)) {
+      void vscode.window.showInformationMessage(vscode.l10n.t('This file is already anchored.'));
       return;
     }
-    store.add(loc, null);
-    void vscode.window.setStatusBarMessage(`已添加文件锚点：${name}`, 2000);
+    store.add(loc, null, tag);
+    void vscode.window.setStatusBarMessage(
+      tag
+        ? vscode.l10n.t('Added file anchor (#{0}): {1}', tag, name)
+        : vscode.l10n.t('Added file anchor: {0}', name),
+      2000
+    );
   }
+}
+
+/** 带标签添加：先选已有标签或输入新标签，返回标签（用户取消时返回 undefined）。 */
+async function pickTag(store: AnchorStore): Promise<string | undefined> {
+  interface TagPickItem extends vscode.QuickPickItem {
+    isNew?: boolean;
+    tag?: string;
+  }
+  const items: TagPickItem[] = [
+    {
+      label: vscode.l10n.t('$(add) New Tag…'),
+      description: vscode.l10n.t('Type a new tag name'),
+      isNew: true,
+    },
+    ...store.tags().map((t) => ({ label: t, tag: t })),
+  ];
+  const pick = await vscode.window.showQuickPick(items, {
+    placeHolder: vscode.l10n.t('Pick a tag, or create a new one'),
+  });
+  if (!pick) return undefined;
+  if (pick.isNew) {
+    const input = await vscode.window.showInputBox({
+      prompt: vscode.l10n.t('New tag name'),
+      placeHolder: vscode.l10n.t('e.g. important / todo / archive'),
+      validateInput: (v) => (v.trim() ? undefined : vscode.l10n.t('Tag cannot be empty')),
+    });
+    if (!input) return undefined;
+    return input.trim();
+  }
+  return pick.tag;
+}
+
+/** 带标签添加当前文件的文件锚点。 */
+async function addTaggedFileAnchor(store: AnchorStore): Promise<void> {
+  const ed = activeFileEditor();
+  if (!ed) return;
+  const tag = await pickTag(store);
+  if (tag === undefined) return;
+  const loc = describePath(ed.document.uri);
+  store.add(loc, null, tag);
+  const name = loc.relPath.split('/').pop() || loc.relPath;
+  void vscode.window.setStatusBarMessage(
+    vscode.l10n.t('Added file anchor (#{0}): {1}', tag, name),
+    2000
+  );
+}
+
+/** 带标签添加当前行的行锚点。 */
+async function addTaggedLineAnchor(store: AnchorStore): Promise<void> {
+  const ed = activeFileEditor();
+  if (!ed) return;
+  const tag = await pickTag(store);
+  if (tag === undefined) return;
+  const loc = describePath(ed.document.uri);
+  const line = ed.selection.active.line;
+  store.add(loc, line, tag);
+  void vscode.window.setStatusBarMessage(
+    vscode.l10n.t('Added anchor at line {0} (#{1})', line + 1, tag),
+    2000
+  );
+}
+
+/** 按标签过滤锚点视图：弹出选择「全部」或某个已有标签。 */
+async function filterByTag(store: AnchorStore, treeProvider: AnchorTreeProvider): Promise<void> {
+  const tags = store.tags();
+  if (!tags.length) {
+    void vscode.window.showInformationMessage(
+      vscode.l10n.t('No tagged anchors yet. Use "Add Anchor with Tag" to create a tag first.')
+    );
+    return;
+  }
+  interface FilterItem extends vscode.QuickPickItem {
+    tag?: string;
+  }
+  const items: FilterItem[] = [
+    { label: vscode.l10n.t('All'), description: vscode.l10n.t('Show all anchors') },
+    ...tags.map((t) => ({ label: t, tag: t })),
+  ];
+  const pick = await vscode.window.showQuickPick(items, {
+    placeHolder: vscode.l10n.t('Filter anchors by tag'),
+  });
+  if (!pick) return;
+  const tag = pick.tag;
+  treeProvider.setFilter(tag);
+  void vscode.commands.executeCommand('setContext', 'irisAnchor.tagFilterActive', !!tag);
+  void vscode.window.setStatusBarMessage(
+    tag
+      ? vscode.l10n.t('Anchors view: showing only #{0}', tag)
+      : vscode.l10n.t('Anchors view: showing all'),
+    3000
+  );
 }
 
 function clearAll(store: AnchorStore): void {
   const n = store.list().length;
   if (!n) {
-    void vscode.window.showInformationMessage('当前没有锚点');
+    void vscode.window.showInformationMessage(vscode.l10n.t('No anchors to clear.'));
     return;
   }
   store.clear();
-  void vscode.window.showInformationMessage(`已清空 ${n} 个锚点`);
+  void vscode.window.showInformationMessage(vscode.l10n.t('Cleared {0} anchors.', n));
 }
 
 async function uriExists(uri: vscode.Uri): Promise<boolean> {
@@ -244,11 +375,12 @@ async function gotoAnchor(store: AnchorStore, id: string): Promise<void> {
   if (!a) return;
   const uri = anchorToUri(a);
   if (!(await uriExists(uri))) {
+    const removeLabel = vscode.l10n.t('Remove Anchor');
     const choice = await vscode.window.showWarningMessage(
-      `锚点指向的资源已不存在：${a.relPath}`,
-      '移除该锚点'
+      vscode.l10n.t("The anchor's resource no longer exists: {0}", a.relPath),
+      removeLabel
     );
-    if (choice === '移除该锚点') store.remove(id);
+    if (choice === removeLabel) store.remove(id);
     return;
   }
   const doc = await vscode.workspace.openTextDocument(uri);
@@ -263,7 +395,9 @@ async function gotoAnchor(store: AnchorStore, id: string): Promise<void> {
 async function gotoFile(store: AnchorStore, args: AnchorLocation): Promise<void> {
   const uri = locationToUri(args);
   if (!(await uriExists(uri))) {
-    void vscode.window.showWarningMessage(`资源已不存在：${args.relPath}`);
+    void vscode.window.showWarningMessage(
+      vscode.l10n.t('Resource no longer exists: {0}', args.relPath)
+    );
     return;
   }
   // 有锚点则跳到第一个（文件锚点优先，其次最小行号），否则只打开文件

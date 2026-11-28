@@ -1,10 +1,16 @@
 # iris anchor 开发说明
 
-功能和使用方法见 [README.md](README.md)（英文版 [README.en.md](README.en.md)），这里只讲实现、验证和打包。
+功能和使用方法见 [README.md](README.md)（中英双语 / bilingual），这里只讲实现、验证和打包。
 
 ## 目录
 
 ```
+package.json       扩展清单（命令/视图/菜单，用户可见文案用 %key% 占位）
+package.nls.json       英文文案（默认）
+package.nls.zh-cn.json 简体中文文案
+l10n/
+  bundle.l10n.json       运行时英文文案（默认）
+  bundle.l10n.zh-cn.json 运行时简体中文文案
 src/
   extension.ts     激活入口、命令注册、上下文键、树视图创建
   store.ts         锚点存储：workspaceState 持久化、增删查清空、行号漂移
@@ -12,13 +18,11 @@ src/
   tree.ts          侧边栏锚点树：目录 → 文件 → 行锚点 三级组织
   browser.ts       目录浏览面板：表格列目录、排序/过滤/进入/返回/打开文件
 media/
-  activity.svg     活动栏图标（单色，currentColor）
+  iris-anchor@*.png  图标系列（512 原图 + @32/@64/@128/@256，@256 为市场缩略图、@32 为面板标签图标）
   gutter.svg       行锚点 gutter 图标（16px，蓝色描边）
   browser.css      目录浏览面板样式（令牌层 + 表格）
   browser.js       目录浏览面板前端逻辑
-  icon-marketplace.png  市场缩略图（由 scripts/make-icon.js 生成）
 scripts/
-  make-icon.js     生成市场 PNG 图标
   smoke.js         静态回归（命令/视图/菜单/资源一致性）
 ```
 
@@ -47,7 +51,7 @@ npm run compile     # 或 npm run watch
 
 ### 侧边栏用原生 TreeView，不用 webview
 
-锚点列表直接落在侧边栏，不额外开主窗口面板。用 VS Code 原生 TreeView（`vscode.window.createTreeView`）承载：天然支持折叠、图标、主题适配，比 webview 少一套前端维护。
+锚点列表直接落在资源管理器侧边栏底部（`contributes.views.explorer`，与文件树同栏、不额外自建活动栏容器），不额外开主窗口面板。用 VS Code 原生 TreeView（`vscode.window.createTreeView`）承载：天然支持折叠、图标、主题适配，比 webview 少一套前端维护。
 
 树形结构在 `tree.ts` 里组织成三级：目录节点 → 文件节点 → 锚点叶子。文件按 `relPath` 的目录层级分组，行锚点挂在对应文件下。多工作区文件夹时顶层按文件夹分组，单文件夹直接展示目录树。
 
@@ -68,6 +72,15 @@ npm run compile     # 或 npm run watch
 ### 文件锚点体现在文件节点上
 
 文件级锚点（kind 为 file）不单独占一行子节点，而是体现在文件节点的图标上：有文件锚点的文件图标为 `star-full`，否则为 `file`，`description` 显示行锚点数。目录锚点（kind 为 dir）同理体现在目录节点上。这样「文件锚点 / 目录锚点」和「行锚点」在树里不重复。
+
+### 标签 / 分类
+
+锚点带一个可选的 `tag?: string` 字段（旧数据迁移时无 tag，自然为空）。「带标签添加」走一组命令：
+
+- 资源管理器右键 `addTaggedFromExplorer`、编辑器标题栏 `addFileTagged`、行右键 `addLineTagged`，都先经 `pickTag` 弹选择框：选已有标签（`store.tags()`），或「新建标签…」走 `showInputBox` 输入新标签（校验非空）。
+- 添加逻辑复用 `addAnchorFromUri(store, uri, tag)` / `store.add(loc, line, tag)` / `store.addDir(loc, tag)`。`store.insert` 里「已存在」时若显式传了 tag 且不同，就更新该锚点的标签，所以对已锚定位置再带标签添加 = 改标签。
+- 过滤：`AnchorTreeProvider` 持有 `filterTag`，`setFilter(tag)` 刷新树；`visible()` 统一按 `a.tag === filterTag` 过滤，树的根分组、`childrenOfDir`、`anchorsOfFile` 都走它，保证文件/目录节点只出现匹配标签的锚点。`filterByTag` 弹「全部 / 各标签」选择，`clearFilter` 复位；`irisAnchor.tagFilterActive` 上下文键驱动「清除过滤」按钮的显隐。
+- 展示：带标签的节点在 `description` 里以 `#标签` 标出（目录取目录锚点标签、文件取文件锚点标签、行锚点追加在行摘要后）。
 
 ### 锚点三类 + 资源管理器右键
 
@@ -93,7 +106,9 @@ InterSystems 的 vscode-objectscript 扩展用自定义 `FileSystemProvider` 把
 
 ### 行锚点显示内容摘要
 
-`tree.ts` 的 `anchorsOfFile` 在展开文件节点时用 `fs.readFileSync` 读一次文件，把每个行锚点对应行的内容截前 80 字符塞进节点，`getTreeItem` 里作为 `description` 展示。锚点文件数量少，读盘开销可忽略。
+`tree.ts` 的 `anchorsOfFile` 在展开文件节点时读一次文件，把每个行锚点对应行的内容截前 80 字符塞进节点，`getTreeItem` 里作为 `description` 展示。锚点文件数量少，读盘开销可忽略。
+
+远程资源（isfs 等）例外：`anchorsOfFile` 里 `uri.scheme !== 'file'` 时跳过读文件与存在性探测，只显示「第 N 行」——避免远程命名空间偶发打不开 / 权限抖动导致展开卡顿或摘要为空。
 
 ### 标题栏星标靠上下文键切换
 
@@ -114,23 +129,26 @@ VS Code 的 gutter 图标（`TextEditorDecorationType.gutterIconPath`）不提�
 
 落在改动区间内部的锚点粘到区间起点，不精确追踪区间内的其余行——这是已知限制，见 README。
 
+### 界面文案国际化（package.nls + vscode.l10n）
+
+分两层，都跟随 VS Code 显示语言自动切换，缺省回退英文：
+
+1. **清单静态文案（package.nls）**：`package.json` 里 `description`、命令 `title`、视图 `name`、`viewsWelcome.contents` 用 `%key%` 占位符，文本放 `package.nls.json`（英文默认）与 `package.nls.zh-cn.json`（简体中文）。
+2. **运行时文案（vscode.l10n）**：`extension.ts` / `tree.ts` / `browser.ts` 里的用户可见字符串统一走 `vscode.l10n.t('English source {0}', arg)`，翻译放 `l10n/bundle.l10n.json`（英文）与 `l10n/bundle.l10n.zh-cn.json`（中文），key 即英文源字符串（含 `{0}` 占位符）。`package.json` 声明 `"l10n": "./l10n"` 指向该目录。目录浏览 webview 的表格文案通过 `renderHtml` 里注入 `window.__L10N__` 传给 `browser.js`，`browser.js` 读该对象并回退英文。
+
+命令 id / 视图 id / `when` 表达式 / 图标路径等标识符不本地化；`category` 保留字面 "iris anchor"。
+
 ## 图标
 
 | 文件 | 用途 | 说明 |
 | --- | --- | --- |
-| `media/activity.svg` | 活动栏图标 | 手写单色锚形，`currentColor`，由 VS Code 按主题前景色上色 |
+| `media/iris-anchor@256.png` | 市场缩略图（`package.json` 的 `icon`） | 256×256，深蓝底圆角方块 + IR 圆环 + 锚形角标 |
+| `media/iris-anchor@32.png` | 目录浏览面板标签页图标 | 32×32，webview 标签栏小图 |
 | `media/gutter.svg` | 行锚点 gutter 图标 | 16px，蓝色 `#3b82f6` 描边。gutter 图标不被 VS Code 重新上色，必须写死颜色 |
-| `media/icon-marketplace.png` | 市场缩略图 | 512×512，蓝底圆角方块 + 白色锚形 |
 
-市场图标由脚本生成，纯 Node 手写 PNG 编码（zlib 内置），不依赖任何图像库：
+图标是手工设计的 PNG 系列：`media/iris-anchor.png` 为 512×512 原图，`@32/@64/@128/@256` 为对应尺寸缩放；仓库根 `icon.png` 与 `@256` 同源。市场图标要求 PNG、推荐 256×256，文件名随意，由 `package.json` 的 `icon` 字段指定。
 
-```bash
-node scripts/make-icon.js   # 产出 media/icon-marketplace.png 与根目录 icon.png
-```
-
-几何体（圆环、杆、横杆、底弧）用带符号距离函数描述，4×4 超采样抗锯齿，背景做垂直渐变（`#3b82f6` → `#1d4ed8`）。锚杆要延伸到弧冠内沿（`arcY + arcR - arcW / 2`），否则杆和弧之间会留下断口。
-
-活动栏那个不能直接贴 PNG：VS Code 会把图标当蒙版用主题前景色覆盖，贴一张带蓝底的位图只会得到一块脏方块，所以用 `currentColor` 的描边 SVG。
+（早期脚本生成的占位图标 `icon-marketplace.png` 与其生成脚本 `make-icon.js` 已被这套设计图标取代而移除；`activity.svg` 活动栏图标随视图迁到资源管理器一并移除。）
 
 ## 验证
 

@@ -1,0 +1,21 @@
+{
+  "description": "Maintain an anchor directory in your workspace: mark files or lines, organize them with tags, and view, jump to, and remove them from a tree in the Explorer sidebar.",
+  "view.anchors": "Anchors",
+  "welcome.anchors": "No anchors yet.\n\nClick the star in the editor title bar to anchor a file, or right-click a line and choose \"Add Anchor at This Line\".\n\n[Clear All Anchors](command:irisAnchor.clearAll)",
+  "cmd.addFile": "Add File Anchor",
+  "cmd.removeFile": "Remove File Anchor",
+  "cmd.addLine": "Add Anchor at This Line",
+  "cmd.removeLine": "Remove Anchor at This Line",
+  "cmd.toggleLine": "Toggle Anchor at Current Line",
+  "cmd.clearAll": "Clear All Anchors",
+  "cmd.filterByTag": "Filter by Tag",
+  "cmd.clearFilter": "Clear Tag Filter",
+  "cmd.addFromExplorer": "Add Anchor",
+  "cmd.addTaggedFromExplorer": "Add Anchor with Tag",
+  "cmd.addFileTagged": "Add File Anchor with Tag",
+  "cmd.addLineTagged": "Add Anchor at This Line with Tag",
+  "cmd.removeAnchor": "Delete Anchor",
+  "cmd.removeFileAll": "Delete All Anchors in This File",
+  "cmd.removeDirAll": "Delete All Anchors in This Folder",
+  "cmd.browseDir": "Browse Folder"
+}

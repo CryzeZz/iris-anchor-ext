@@ -32,7 +32,7 @@ export class DirBrowser {
     }
     const panel = vscode.window.createWebviewPanel(
       'irisAnchorBrowser',
-      '目录浏览',
+      vscode.l10n.t('Browse Folder'),
       vscode.ViewColumn.Active,
       {
         enableScripts: true,
@@ -49,7 +49,7 @@ export class DirBrowser {
     this.panel.webview.html = this.renderHtml(ctx);
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
     this.panel.webview.onDidReceiveMessage((m) => this.onMessage(m), null, this.disposables);
-    this.panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, 'media', 'icon-marketplace.png');
+    this.panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, 'media', 'iris-anchor@32.png');
     this.postList();
   }
 
@@ -87,7 +87,10 @@ export class DirBrowser {
         return;
       case 'copy':
         await vscode.env.clipboard.writeText(String(msg.text || ''));
-        vscode.window.setStatusBarMessage(`已复制：${String(msg.text || '')}`, 2500);
+        vscode.window.setStatusBarMessage(
+          vscode.l10n.t('Copied: {0}', String(msg.text || '')),
+          2500
+        );
         return;
       default:
         return;
@@ -112,35 +115,58 @@ export class DirBrowser {
       `script-src 'nonce-${nonce}'`,
     ].join('; ');
 
+    // 面板标题与表格表头等静态文案，随 VS Code 显示语言切换
+    const title = vscode.l10n.t('Browse Folder');
+    const up = vscode.l10n.t('Go up');
+    const filterPh = vscode.l10n.t('Filter by name…');
+    const colName = vscode.l10n.t('Name');
+    const colType = vscode.l10n.t('Type');
+    const colMtime = vscode.l10n.t('Modified');
+    const colSize = vscode.l10n.t('Size');
+    const colOps = vscode.l10n.t('Actions');
+    const empty = vscode.l10n.t('Folder is empty');
+
+    // 注入给 browser.js 用的运行时文案（表格里动态渲染的标签）
+    const l10nForWebview = {
+      itemCount: vscode.l10n.t('{0} items'),
+      folder: vscode.l10n.t('Folder'),
+      file: vscode.l10n.t('File'),
+      copyName: vscode.l10n.t('Copy Name'),
+      copyFileName: vscode.l10n.t('Copy file name'),
+      copyPath: vscode.l10n.t('Copy Path'),
+      copyFullPath: vscode.l10n.t('Copy full path'),
+    };
+
     return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${vscode.env.language}">
 <head>
 <meta charset="UTF-8" />
 <meta http-equiv="Content-Security-Policy" content="${csp}" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>目录浏览</title>
+<title>${title}</title>
 <style>${css}</style>
 </head>
 <body>
 <header class="toolbar">
-  <button id="up" title="返回上一层">↑</button>
-  <input id="filter" type="text" placeholder="按名称过滤…" spellcheck="false" />
+  <button id="up" title="${up}">↑</button>
+  <input id="filter" type="text" placeholder="${filterPh}" spellcheck="false" />
   <span class="count" id="count"></span>
 </header>
 <div class="crumb" id="crumb"></div>
 <table id="table">
   <thead>
     <tr>
-      <th data-key="name" class="sortable">名称 <span class="arrow"></span></th>
-      <th class="type">类型</th>
-      <th data-key="mtime" class="sortable">修改时间 <span class="arrow"></span></th>
-      <th data-key="size" class="sortable">大小 <span class="arrow"></span></th>
-      <th class="ops">操作</th>
+      <th data-key="name" class="sortable">${colName} <span class="arrow"></span></th>
+      <th class="type">${colType}</th>
+      <th data-key="mtime" class="sortable">${colMtime} <span class="arrow"></span></th>
+      <th data-key="size" class="sortable">${colSize} <span class="arrow"></span></th>
+      <th class="ops">${colOps}</th>
     </tr>
   </thead>
   <tbody id="tbody"></tbody>
 </table>
-<div id="empty" class="empty">目录为空</div>
+<div id="empty" class="empty">${empty}</div>
+<script nonce="${nonce}">window.__L10N__ = ${JSON.stringify(l10nForWebview)};</script>
 <script nonce="${nonce}">${js}</script>
 </body>
 </html>`;
@@ -190,7 +216,7 @@ async function openFile(abs: string): Promise<void> {
     const st = fs.statSync(abs);
     if (st.isDirectory()) return;
   } catch {
-    void vscode.window.showWarningMessage(`文件已不存在：${abs}`);
+    void vscode.window.showWarningMessage(vscode.l10n.t('File no longer exists: {0}', abs));
     return;
   }
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(abs));

@@ -1,6 +1,17 @@
 (function () {
   const vscode = acquireVsCodeApi();
 
+  // 由扩展侧注入的本地化文案（跟随 VS Code 显示语言），缺失时回退英文
+  const L10N = window.__L10N__ || {
+    itemCount: '{0} items',
+    folder: 'Folder',
+    file: 'File',
+    copyName: 'Copy Name',
+    copyFileName: 'Copy file name',
+    copyPath: 'Copy Path',
+    copyFullPath: 'Copy full path',
+  };
+
   const els = {
     up: document.getElementById('up'),
     filter: document.getElementById('filter'),
@@ -46,7 +57,7 @@
       return state.sortAsc ? cmp : -cmp;
     });
 
-    els.count.textContent = list.length + ' 项';
+    els.count.textContent = L10N.itemCount.replace('{0}', list.length);
     els.empty.style.display = list.length ? 'none' : 'block';
     els.tbody.innerHTML = list.map(rowHtml).join('');
   }
@@ -56,12 +67,12 @@
     return (
       '<tr data-path="' + esc(x.name) + '" data-dir="' + (x.isDir ? '1' : '0') + '">' +
       '<td>' + icon + esc(x.name) + '</td>' +
-      '<td class="type">' + (x.isDir ? '目录' : extOf(x.name)) + '</td>' +
+      '<td class="type">' + (x.isDir ? L10N.folder : extOf(x.name)) + '</td>' +
       '<td>' + fmtTime(x.mtime) + '</td>' +
       '<td class="size">' + (x.isDir ? '' : fmtSize(x.size)) + '</td>' +
       '<td class="ops">' +
-      '<button class="op" data-op="name" title="复制文件名">复制名</button>' +
-      '<button class="op" data-op="path" title="复制完整路径">复制路径</button>' +
+      '<button class="op" data-op="name" title="' + L10N.copyFileName + '">' + L10N.copyName + '</button>' +
+      '<button class="op" data-op="path" title="' + L10N.copyFullPath + '">' + L10N.copyPath + '</button>' +
       '</td>' +
       '</tr>'
     );
@@ -135,7 +146,7 @@
 
   function extOf(name) {
     const i = name.lastIndexOf('.');
-    if (i <= 0 || i === name.length - 1) return '文件';
+    if (i <= 0 || i === name.length - 1) return L10N.file;
     return name.slice(i + 1);
   }
 
