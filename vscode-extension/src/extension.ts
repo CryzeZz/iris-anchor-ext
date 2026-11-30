@@ -332,9 +332,10 @@ async function addAnchorsFromExplorer(
 }
 
 /**
- * 带标签添加（多选 QuickPick + 输入框右侧新增按钮）：
- * 列表只放真实标签（可勾选）；「新增」是输入框右侧的 + 按钮，点击弹输入框新建（不占列表项，
- * 避免被误当成普通选项点选）；新建后回到选择器，新标签以勾选态出现在列表中。
+ * 带标签添加（多选 QuickPick + 标题行右侧新增按钮）：
+ * VS Code 的 QuickInput 按钮固定渲染在标题行右侧（不支持与输入框同一行），
+ * 因此把提示语做成 title，与 + 按钮同一行；输入框 placeholder 只做过滤/已选提示。
+ * 列表只放真实标签（可勾选）；点 + 弹输入框新建，新标签以勾选态回到列表。
  * 确认返回选中的标签数组（可能为空数组 = 不带标签）；Esc 取消返回 undefined。
  */
 async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
@@ -355,9 +356,10 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
     qp.canSelectMany = true;
     qp.items = items;
     qp.selectedItems = items.filter((i) => i.tag && selected.includes(i.tag));
+    qp.title = vscode.l10n.t('Select tags, or click the + button on the right to add a new one');
     qp.placeholder = selected.length
       ? vscode.l10n.t('Selected: {0} — pick more, or Enter to finish', formatTags(selected)!)
-      : vscode.l10n.t('Check tags, or click + to add a new tag');
+      : vscode.l10n.t('Type to filter tags…');
     qp.buttons = [
       { iconPath: new vscode.ThemeIcon('add'), tooltip: vscode.l10n.t('New tag name') },
     ];
@@ -365,7 +367,7 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
     let pendingNew = false;
     let accepted = false;
     const done = new Promise<void>((resolve) => {
-      // 输入框右侧的 + 按钮 → 新建标签
+      // 标题行右侧的 + 按钮 → 新建标签
       qp.onDidTriggerButton(() => {
         pendingNew = true;
         qp.hide();
