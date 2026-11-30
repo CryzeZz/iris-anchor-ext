@@ -385,6 +385,7 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
         qp.hide();
       });
       qp.onDidHide(() => resolve());
+      qp.show(); // createQuickPick 不会自动显示，必须手动 show（与 showQuickPick 的区别）
     });
     await done;
     qp.dispose();
