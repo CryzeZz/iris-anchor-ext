@@ -6,6 +6,7 @@ import {
   describePath,
   anchorToUri,
   locationToUri,
+  formatTags,
 } from './store';
 import { DecorationManager } from './decorations';
 import { AnchorTreeProvider, AnchorNode, DirNode, FileNode } from './tree';
@@ -66,9 +67,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
     // 带标签添加锚点（资源管理器右键、编辑器标题栏、编辑器右键行）
     vscode.commands.registerCommand('irisAnchor.addTaggedFromExplorer', async (contextSelection: unknown, allSelections?: unknown) => {
-      const tag = await pickTag(store);
-      if (tag === undefined) return;
-      await addAnchorsFromExplorer(store, contextSelection, allSelections, tag);
+      const tags = await pickTags(store);
+      if (tags === undefined) return;
+      await addAnchorsFromExplorer(store, contextSelection, allSelections, tags.length ? tags : undefined);
     }),
     vscode.commands.registerCommand('irisAnchor.addFileTagged', () => void addTaggedFileAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.addLineTagged', () => void addTaggedLineAnchor(store)),
@@ -210,7 +211,7 @@ type AddOutcome = 'added' | 'exists' | 'invalid' | 'error';
 async function addAnchorFromUri(
   store: AnchorStore,
   uri: vscode.Uri,
-  tag?: string,
+  tags?: string[],
   silent = false
 ): Promise<AddOutcome> {
   if (!ANCHORABLE.has(uri.scheme)) {
@@ -246,33 +247,33 @@ async function addAnchorFromUri(
   const loc = describePath(uri);
   const name = loc.relPath.split('/').pop() || loc.relPath;
   if (isDir) {
-    if (tag === undefined && store.hasDir(loc)) {
+    if (!tags && store.hasDir(loc)) {
       if (!silent) {
         void vscode.window.showInformationMessage(vscode.l10n.t('This folder is already anchored.'));
       }
       return 'exists';
     }
-    store.addDir(loc, tag);
+    store.addDir(loc, tags);
     if (!silent) {
       void vscode.window.setStatusBarMessage(
-        tag
-          ? vscode.l10n.t('Added folder anchor (#{0}): {1}', tag, name)
+        tags
+          ? vscode.l10n.t('Added folder anchor ({0}): {1}', formatTags(tags)!, name)
           : vscode.l10n.t('Added folder anchor: {0}', name),
         2000
       );
     }
   } else {
-    if (tag === undefined && store.hasFile(loc)) {
+    if (!tags && store.hasFile(loc)) {
       if (!silent) {
         void vscode.window.showInformationMessage(vscode.l10n.t('This file is already anchored.'));
       }
       return 'exists';
     }
-    store.add(loc, null, tag);
+    store.add(loc, null, tags);
     if (!silent) {
       void vscode.window.setStatusBarMessage(
-        tag
-          ? vscode.l10n.t('Added file anchor (#{0}): {1}', tag, name)
+        tags
+          ? vscode.l10n.t('Added file anchor ({0}): {1}', formatTags(tags)!, name)
           : vscode.l10n.t('Added file anchor: {0}', name),
         2000
       );
@@ -302,17 +303,17 @@ async function addAnchorsFromExplorer(
   store: AnchorStore,
   contextSelection: unknown,
   allSelections?: unknown,
-  tag?: string
+  tags?: string[]
 ): Promise<void> {
   const uris = collectExplorerUris(contextSelection, allSelections);
   if (!uris.length) return;
 
   if (uris.length === 1) {
-    await addAnchorFromUri(store, uris[0], tag);
+    await addAnchorFromUri(store, uris[0], tags);
     return;
   }
 
-  const outcomes = await Promise.all(uris.map((u) => addAnchorFromUri(store, u, tag, true)));
+  const outcomes = await Promise.all(uris.map((u) => addAnchorFromUri(store, u, tags, true)));
   const added = outcomes.filter((o) => o === 'added').length;
   const exists = outcomes.filter((o) => o === 'exists').length;
   const failed = outcomes.filter((o) => o === 'invalid' || o === 'error').length;
@@ -330,47 +331,75 @@ async function addAnchorsFromExplorer(
   }
 }
 
-/** 带标签添加：先选已有标签或输入新标签，返回标签（用户取消时返回 undefined）。 */
-async function pickTag(store: AnchorStore): Promise<string | undefined> {
-  interface TagPickItem extends vscode.QuickPickItem {
-    isNew?: boolean;
-    tag?: string;
-  }
-  const items: TagPickItem[] = [
-    {
-      label: vscode.l10n.t('$(add) New Tag…'),
-      description: vscode.l10n.t('Type a new tag name'),
-      isNew: true,
-    },
-    ...store.tags().map((t) => ({ label: t, tag: t })),
-  ];
-  const pick = await vscode.window.showQuickPick(items, {
-    placeHolder: vscode.l10n.t('Pick a tag, or create a new one'),
-  });
-  if (!pick) return undefined;
-  if (pick.isNew) {
-    const input = await vscode.window.showInputBox({
-      prompt: vscode.l10n.t('New tag name'),
-      placeHolder: vscode.l10n.t('e.g. important / todo / archive'),
-      validateInput: (v) => (v.trim() ? undefined : vscode.l10n.t('Tag cannot be empty')),
+/**
+ * 带标签添加（方案 A：多选 QuickPick）：
+ * 勾选多个已有标签；勾选「New Tag…」项弹输入框新建，完成后回到选择器可继续勾选，可循环。
+ * 确认返回选中的标签数组（可能为空数组 = 不带标签）；Esc 取消返回 undefined。
+ */
+async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
+  const newlyCreated = new Set<string>();
+  let selected: string[] = [];
+  for (;;) {
+    interface TagPickItem extends vscode.QuickPickItem {
+      isNew?: boolean;
+      tag?: string;
+    }
+    const knownTags = [...new Set([...store.tags(), ...newlyCreated])];
+    const items: TagPickItem[] = [
+      {
+        label: vscode.l10n.t('$(add) New Tag…'),
+        description: vscode.l10n.t('Type a new tag name'),
+        isNew: true,
+      },
+      ...knownTags.map((t) => ({
+        label: t,
+        tag: t,
+        picked: selected.includes(t),
+      })),
+    ];
+    const picks = await vscode.window.showQuickPick(items, {
+      canPickMany: true,
+      placeHolder: selected.length
+        ? vscode.l10n.t('Selected: {0} — pick more, or Enter to finish', formatTags(selected)!)
+        : vscode.l10n.t('Pick tags, or create a new one'),
     });
-    if (!input) return undefined;
-    return input.trim();
+    if (picks === undefined) return undefined; // Esc 取消
+
+    // 本轮勾选结果替换 selected；新建的标签自动并入
+    selected = picks.filter((p) => !p.isNew).map((p) => p.tag!);
+    if (picks.some((p) => p.isNew)) {
+      const input = await vscode.window.showInputBox({
+        prompt: vscode.l10n.t('New tag name'),
+        placeHolder: vscode.l10n.t('e.g. important / todo / archive'),
+        validateInput: (v) => (v.trim() ? undefined : vscode.l10n.t('Tag cannot be empty')),
+      });
+      if (input) {
+        const v = input.trim();
+        newlyCreated.add(v);
+        selected = [...new Set([...selected, v])];
+        // 新建后回到选择器继续勾选（可循环）
+        continue;
+      }
+      // 勾了「新建」但输入为空 → 回到选择器重选
+      continue;
+    }
+    return selected; // 未勾「新建」：本 轮勾选即最终结果
   }
-  return pick.tag;
 }
 
 /** 带标签添加当前文件的文件锚点。 */
 async function addTaggedFileAnchor(store: AnchorStore): Promise<void> {
   const ed = activeFileEditor();
   if (!ed) return;
-  const tag = await pickTag(store);
-  if (tag === undefined) return;
+  const tags = await pickTags(store);
+  if (tags === undefined) return;
   const loc = describePath(ed.document.uri);
-  store.add(loc, null, tag);
+  store.add(loc, null, tags.length ? tags : undefined);
   const name = loc.relPath.split('/').pop() || loc.relPath;
   void vscode.window.setStatusBarMessage(
-    vscode.l10n.t('Added file anchor (#{0}): {1}', tag, name),
+    tags.length
+      ? vscode.l10n.t('Added file anchor ({0}): {1}', formatTags(tags)!, name)
+      : vscode.l10n.t('Added file anchor: {0}', name),
     2000
   );
 }
@@ -379,13 +408,15 @@ async function addTaggedFileAnchor(store: AnchorStore): Promise<void> {
 async function addTaggedLineAnchor(store: AnchorStore): Promise<void> {
   const ed = activeFileEditor();
   if (!ed) return;
-  const tag = await pickTag(store);
-  if (tag === undefined) return;
+  const tags = await pickTags(store);
+  if (tags === undefined) return;
   const loc = describePath(ed.document.uri);
   const line = ed.selection.active.line;
-  store.add(loc, line, tag);
+  store.add(loc, line, tags.length ? tags : undefined);
   void vscode.window.setStatusBarMessage(
-    vscode.l10n.t('Added anchor at line {0} (#{1})', line + 1, tag),
+    tags.length
+      ? vscode.l10n.t('Added anchor at line {0} ({1})', line + 1, formatTags(tags)!)
+      : vscode.l10n.t('Added anchor at line {0}', line + 1),
     2000
   );
 }

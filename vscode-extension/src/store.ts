@@ -29,8 +29,8 @@ export interface Anchor {
   line: number | null;
   /** 非 file 资源（如 isfs://）的完整 URI；本地 file 资源为 undefined */
   uri?: string;
-  /** 标签 / 分类；空或 undefined 表示无标签 */
-  tag?: string;
+  /** 标签 / 分类（可多个）；空或 undefined 表示无标签 */
+  tags?: string[];
   createdAt: number;
 }
 
@@ -95,26 +95,29 @@ export class AnchorStore {
     return this.has(loc, 'dir');
   }
 
-  /** 添加文件锚点（line 为 null）或行锚点（line 为 0 起行号）；已存在则原样返回。 */
-  add(loc: AnchorLocation, line: number | null, tag?: string): Anchor {
+  /** 添加文件锚点（line 为 null）或行锚点（line 为 0 起行号）；已存在则合并标签并返回。 */
+  add(loc: AnchorLocation, line: number | null, tags?: string[]): Anchor {
     const kind: AnchorKind = line === null ? 'file' : 'line';
-    return this.insert(loc, kind, kind === 'line' ? line : null, tag);
+    return this.insert(loc, kind, kind === 'line' ? line : null, tags);
   }
 
-  /** 添加目录锚点；已存在则原样返回。 */
-  addDir(loc: AnchorLocation, tag?: string): Anchor {
-    return this.insert(loc, 'dir', null, tag);
+  /** 添加目录锚点；已存在则合并标签并返回。 */
+  addDir(loc: AnchorLocation, tags?: string[]): Anchor {
+    return this.insert(loc, 'dir', null, tags);
   }
 
-  private insert(loc: AnchorLocation, kind: AnchorKind, line: number | null, tag?: string): Anchor {
+  private insert(loc: AnchorLocation, kind: AnchorKind, line: number | null, tags?: string[]): Anchor {
     const existing = this.anchors.find(
       (a) => sameLoc(a, loc) && a.kind === kind && (kind !== 'line' || a.line === line)
     );
     if (existing) {
-      // 显式传入 tag 且与现有不同时，更新标签（用于「带标签添加」覆盖已有锚点的标签）
-      if (tag !== undefined && existing.tag !== tag) {
-        existing.tag = tag || undefined;
-        this.emit();
+      // 已存在且显式传入了标签时，把新标签「合并」进现有标签（去重），而非覆盖
+      if (tags && tags.length) {
+        const merged = mergeTags(existing.tags, tags);
+        if (!sameTags(existing.tags, merged)) {
+          existing.tags = merged;
+          this.emit();
+        }
       }
       return existing;
     }
@@ -125,7 +128,7 @@ export class AnchorStore {
       kind,
       line,
       uri: loc.uri,
-      tag: tag || undefined,
+      tags: normalizeTags(tags),
       createdAt: Date.now(),
     };
     this.anchors.push(anchor);
@@ -136,7 +139,7 @@ export class AnchorStore {
   /** 列出所有不重复的标签（非空），按本地语言排序。 */
   tags(): string[] {
     const set = new Set<string>();
-    for (const a of this.anchors) if (a.tag) set.add(a.tag);
+    for (const a of this.anchors) if (a.tags) for (const t of a.tags) set.add(t);
     return [...set].sort((a, b) => a.localeCompare(b));
   }
 
@@ -241,13 +244,59 @@ export class AnchorStore {
   }
 }
 
-/** 兼容旧数据：无 kind 字段时按 line 是否为 null 补 kind。 */
+/** 兼容旧数据：无 kind 字段时按 line 是否为 null 补 kind；单值 tag 迁移成 tags 数组。 */
 function migrate(a: any): Anchor {
-  if (a && typeof a === 'object' && a.kind) return a as Anchor;
-  return {
-    ...(a as Anchor),
-    kind: a && a.line !== null && a.line !== undefined ? ('line' as const) : ('file' as const),
-  };
+  if (!a || typeof a !== 'object') return a as Anchor;
+  const out: any = { ...a };
+  if (Array.isArray(out.tags)) {
+    out.tags = normalizeTags(out.tags);
+  } else if (typeof out.tag === 'string' && out.tag) {
+    out.tags = [out.tag];
+  }
+  delete out.tag;
+  if (!out.kind) {
+    out.kind = out.line !== null && out.line !== undefined ? 'line' : 'file';
+  }
+  return out as Anchor;
+}
+
+// ---------------------------------------------------------------- 标签工具
+
+/** 规整标签：去空、去重、按本地语言排序；结果为空时返回 undefined。 */
+function normalizeTags(tags?: string[]): string[] | undefined {
+  if (!tags) return undefined;
+  const set = new Set<string>();
+  for (const t of tags) {
+    const v = t.trim();
+    if (v) set.add(v);
+  }
+  return set.size ? [...set].sort((a, b) => a.localeCompare(b)) : undefined;
+}
+
+/** 把新增标签合并进已有标签（去重排序），用于「带标签添加」覆盖已有锚点时的合并语义。 */
+function mergeTags(base: string[] | undefined, add: string[]): string[] | undefined {
+  const set = new Set<string>(base ?? []);
+  for (const t of add) {
+    const v = t.trim();
+    if (v) set.add(v);
+  }
+  return set.size ? [...set].sort((a, b) => a.localeCompare(b)) : undefined;
+}
+
+/** 两个标签数组是否内容一致（顺序无关）。 */
+function sameTags(a: string[] | undefined, b: string[] | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((v, i) => v === sb[i]);
+}
+
+/** 把标签数组格式化为展示用字符串：`#a #b`；无标签返回 undefined。 */
+export function formatTags(tags?: string[]): string | undefined {
+  if (!tags || !tags.length) return undefined;
+  return tags.map((t) => `#${t}`).join(' ');
 }
 
 // ---------------------------------------------------------------- 路径工具

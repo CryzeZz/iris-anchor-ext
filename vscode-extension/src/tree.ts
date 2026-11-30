@@ -16,7 +16,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Anchor, AnchorStore, locationToUri, anchorToUri } from './store';
+import { Anchor, AnchorStore, locationToUri, anchorToUri, formatTags } from './store';
 
 export interface GroupNode {
   kind: 'group';
@@ -88,10 +88,11 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     return this.filterTag;
   }
 
-  /** 应用过滤后的锚点列表。 */
+  /** 应用过滤后的锚点列表（单标签过滤：只要锚点的任一标签命中即保留）。 */
   private visible(): Anchor[] {
     const all = this.store.list();
-    return this.filterTag ? all.filter((a) => a.tag === this.filterTag) : all;
+    const f = this.filterTag;
+    return f ? all.filter((a) => !!a.tags?.includes(f)) : all;
   }
 
   /** 应用过滤后，指向某个资源 URI 的锚点。 */
@@ -112,10 +113,10 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       case 'dir': {
         const anchors = this.anchorsFor(locationToUri(locFor(el.folder, el.dirPath)));
         const hasAnchor = anchors.some((a) => a.kind === 'dir');
-        const dirTag = anchors.find((a) => a.kind === 'dir')?.tag;
+        const dirTags = anchors.find((a) => a.kind === 'dir')?.tags;
         return {
           label: el.name,
-          description: dirTag ? `#${dirTag}` : undefined,
+          description: formatTags(dirTags),
           collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
           iconPath: hasAnchor ? new vscode.ThemeIcon('star-full') : new vscode.ThemeIcon('folder'),
           // 远程目录（isfs）不给本地磁盘浏览按钮，只保留删除
@@ -127,10 +128,10 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
         const anchors = this.anchorsFor(locationToUri(locFor(el.folder, el.relPath)));
         const lineCount = anchors.filter((a) => a.kind === 'line').length;
         const hasFileAnchor = anchors.some((a) => a.kind === 'file');
-        const fileTag = anchors.find((a) => a.kind === 'file')?.tag;
+        const fileTags = anchors.find((a) => a.kind === 'file')?.tags;
         const description = [
           lineCount ? vscode.l10n.t('{0} lines', lineCount) : undefined,
-          fileTag ? `#${fileTag}` : undefined,
+          formatTags(fileTags),
         ]
           .filter((x): x is string => !!x)
           .join('  ');
@@ -154,9 +155,10 @@ export class AnchorTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       }
       case 'anchor': {
         const a = el.anchor;
+        const tagLabel = formatTags(a.tags);
         return {
           label: vscode.l10n.t('Line {0}', a.line! + 1),
-          description: el.lineText + (a.tag ? `  #${a.tag}` : ''),
+          description: el.lineText + (tagLabel ? `  ${tagLabel}` : ''),
           iconPath: new vscode.ThemeIcon('circle-filled'),
           contextValue: 'anchor',
           tooltip: a.relPath,
