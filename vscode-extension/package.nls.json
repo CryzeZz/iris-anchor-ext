@@ -17,5 +17,6 @@
   "cmd.removeAnchor": "Delete Anchor",
   "cmd.removeFileAll": "Delete All Anchors in This File",
   "cmd.removeDirAll": "Delete All Anchors in This Folder",
-  "cmd.browseDir": "Browse Folder"
+  "cmd.browseDir": "Browse Folder",
+  "cmd.editTags": "Edit Tags"
 }

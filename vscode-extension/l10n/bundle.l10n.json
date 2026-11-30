@@ -52,5 +52,7 @@
   "Copy Name": "Copy Name",
   "Copy file name": "Copy file name",
   "Copy Path": "Copy Path",
-  "Copy full path": "Copy full path"
+  "Copy full path": "Copy full path",
+  "Updated tags ({0}): {1}": "Updated tags ({0}): {1}",
+  "Cleared tags: {0}": "Cleared tags: {0}"
 }

@@ -122,6 +122,12 @@
         "command": "irisAnchor.browseDir",
         "title": "%cmd.browseDir%",
         "icon": "$(list-tree)"
+      },
+      {
+        "command": "irisAnchor.editTags",
+        "title": "%cmd.editTags%",
+        "category": "iris anchor",
+        "icon": "$(tag)"
       }
     ],
     "menus": {
@@ -162,6 +168,11 @@
           "command": "irisAnchor.removeDirAll",
           "when": "view == irisAnchor.anchors && (viewItem == dir || viewItem == dir-remote)",
           "group": "inline@2"
+        },
+        {
+          "command": "irisAnchor.editTags",
+          "when": "view == irisAnchor.anchors && (viewItem == anchor || viewItem == file || viewItem == dir || viewItem == dir-remote)",
+          "group": "1_modification@1"
         }
       ],
       "editor/title": [

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import {
+  Anchor,
   AnchorStore,
   AnchorLocation,
   describePath,
@@ -86,6 +87,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('irisAnchor.removeDirAll', (el: DirNode) => {
       if (el) store.removeByDir({ folder: el.folder, relPath: el.dirPath, uri: el.uri });
+    }),
+    vscode.commands.registerCommand('irisAnchor.editTags', (el: AnchorNode | FileNode | DirNode) => {
+      if (el) void editTags(store, el);
     }),
     vscode.commands.registerCommand('irisAnchor.browseDir', (el: DirNode) => {
       if (el && !el.uri) {
@@ -339,9 +343,10 @@ async function addAnchorsFromExplorer(
  *     然后回到选择器继续勾选（标签以勾选态呈现）；
  *   - 既勾选又输入文本时，两者合并。
  * 确认返回选中的标签数组（可能为空数组 = 不带标签）；Esc 取消返回 undefined。
+ * @param initial 初始勾选的标签（编辑已有锚点标签时预勾选当前值）。
  */
-async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
-  let selected: string[] = [];
+async function pickTags(store: AnchorStore, initial: string[] = []): Promise<string[] | undefined> {
+  let selected: string[] = [...initial];
   for (;;) {
     interface TagPickItem extends vscode.QuickPickItem {
       tag?: string;
@@ -390,6 +395,36 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
     }
     return selected; // 无文本：勾选结果即最终选择（空数组 = 不带标签）
   }
+}
+
+/** 从锚点树节点解析出对应锚点（行锚点直接取；文件/目录节点取 kind 匹配的锚点）。 */
+function resolveAnchorOfNode(
+  store: AnchorStore,
+  el: AnchorNode | FileNode | DirNode
+): Anchor | undefined {
+  if (el.kind === 'anchor') return el.anchor;
+  const uri = locationToUri(
+    el.kind === 'file'
+      ? { folder: el.folder, relPath: el.relPath, uri: el.uri }
+      : { folder: el.folder, relPath: el.dirPath, uri: el.uri }
+  );
+  return store.forUri(uri).find((a) => a.kind === (el.kind === 'file' ? 'file' : 'dir'));
+}
+
+/** 修改锚点标签：复用标签选择器并预勾选当前标签，回车即替换（全部取消勾选 = 清空）。 */
+async function editTags(store: AnchorStore, el: AnchorNode | FileNode | DirNode): Promise<void> {
+  const anchor = resolveAnchorOfNode(store, el);
+  if (!anchor) return;
+  const tags = await pickTags(store, anchor.tags ?? []);
+  if (tags === undefined) return; // Esc 取消
+  if (!store.setTags(anchor.id, tags)) return; // 无变化不提示
+  const name = anchor.relPath.split('/').pop() || anchor.relPath;
+  void vscode.window.setStatusBarMessage(
+    tags.length
+      ? vscode.l10n.t('Updated tags ({0}): {1}', formatTags(tags)!, name)
+      : vscode.l10n.t('Cleared tags: {0}', name),
+    2000
+  );
 }
 
 /** 带标签添加当前文件的文件锚点。 */

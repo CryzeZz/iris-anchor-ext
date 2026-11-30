@@ -51,5 +51,7 @@
   "Copy Name": "复制名",
   "Copy file name": "复制文件名",
   "Copy Path": "复制路径",
-  "Copy full path": "复制完整路径"
+  "Copy full path": "复制完整路径",
+  "Updated tags ({0}): {1}": "已更新标签（{0}）：{1}",
+  "Cleared tags: {0}": "已清空标签：{0}"
 }

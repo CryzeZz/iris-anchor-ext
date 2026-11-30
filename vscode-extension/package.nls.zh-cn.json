@@ -17,5 +17,6 @@
   "cmd.removeAnchor": "删除锚点",
   "cmd.removeFileAll": "删除该文件全部锚点",
   "cmd.removeDirAll": "删除该目录下全部锚点",
-  "cmd.browseDir": "浏览目录"
+  "cmd.browseDir": "浏览目录",
+  "cmd.editTags": "修改标签"
 }

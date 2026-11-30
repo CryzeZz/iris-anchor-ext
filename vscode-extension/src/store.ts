@@ -143,6 +143,20 @@ export class AnchorStore {
     return [...set].sort((a, b) => a.localeCompare(b));
   }
 
+  /**
+   * 替换锚点标签（编辑语义，区别于添加时的合并语义）。
+   * tags 传空数组或 undefined 表示清空标签。返回标签是否发生了变化。
+   */
+  setTags(id: string, tags?: string[]): boolean {
+    const a = this.anchors.find((x) => x.id === id);
+    if (!a) return false;
+    const next = normalizeTags(tags);
+    if (sameTags(a.tags, next)) return false;
+    a.tags = next;
+    this.emit();
+    return true;
+  }
+
   remove(id: string): boolean {
     const before = this.anchors.length;
     this.anchors = this.anchors.filter((a) => a.id !== id);
