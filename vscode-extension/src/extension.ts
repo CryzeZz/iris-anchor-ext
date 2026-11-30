@@ -57,22 +57,18 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.setStatusBarMessage(vscode.l10n.t('Anchors view: showing all'), 3000);
     }),
 
-    // 资源管理器右键添加锚点（本地文件/目录、isfs 远程类/目录都支持）
-    vscode.commands.registerCommand('irisAnchor.addFromExplorer', (arg: unknown) => {
-      const uris: vscode.Uri[] = (Array.isArray(arg) ? arg : [arg]).filter(
-        (u): u is vscode.Uri => u instanceof vscode.Uri
-      );
-      void Promise.all(uris.map((u) => addAnchorFromUri(store, u)));
+    // 资源管理器右键添加锚点（本地文件/目录、isfs 远程类/目录都支持）。
+    // explorer/context 菜单多选时，命令收到 (contextSelection: Uri, allSelections: Uri[]) 两个参数：
+    // 第一个是右键命中的项，第二个是当前所有选中项。据此一次添加多个。
+    vscode.commands.registerCommand('irisAnchor.addFromExplorer', (contextSelection: unknown, allSelections?: unknown) => {
+      void addAnchorsFromExplorer(store, contextSelection, allSelections);
     }),
 
     // 带标签添加锚点（资源管理器右键、编辑器标题栏、编辑器右键行）
-    vscode.commands.registerCommand('irisAnchor.addTaggedFromExplorer', async (arg: unknown) => {
-      const uris: vscode.Uri[] = (Array.isArray(arg) ? arg : [arg]).filter(
-        (u): u is vscode.Uri => u instanceof vscode.Uri
-      );
+    vscode.commands.registerCommand('irisAnchor.addTaggedFromExplorer', async (contextSelection: unknown, allSelections?: unknown) => {
       const tag = await pickTag(store);
       if (tag === undefined) return;
-      await Promise.all(uris.map((u) => addAnchorFromUri(store, u, tag)));
+      await addAnchorsFromExplorer(store, contextSelection, allSelections, tag);
     }),
     vscode.commands.registerCommand('irisAnchor.addFileTagged', () => void addTaggedFileAnchor(store)),
     vscode.commands.registerCommand('irisAnchor.addLineTagged', () => void addTaggedLineAnchor(store)),
@@ -204,29 +200,46 @@ function toggleLineAnchor(store: AnchorStore): void {
   }
 }
 
-/** 资源管理器右键：按文件 / 目录分别添加文件锚点或目录锚点（本地与 isfs 通用）。 */
-async function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri, tag?: string): Promise<void> {
+/** 单项添加的结果，供批量汇总使用。 */
+type AddOutcome = 'added' | 'exists' | 'invalid' | 'error';
+
+/**
+ * 资源管理器右键：按文件 / 目录分别添加文件锚点或目录锚点（本地与 isfs 通用）。
+ * `silent` 为 true 时不弹逐项提示，只返回结果，供批量添加汇总。
+ */
+async function addAnchorFromUri(
+  store: AnchorStore,
+  uri: vscode.Uri,
+  tag?: string,
+  silent = false
+): Promise<AddOutcome> {
   if (!ANCHORABLE.has(uri.scheme)) {
-    void vscode.window.showWarningMessage(
-      vscode.l10n.t('Anchors can only be added to local files/folders or isfs resources.')
-    );
-    return;
+    if (!silent) {
+      void vscode.window.showWarningMessage(
+        vscode.l10n.t('Anchors can only be added to local files/folders or isfs resources.')
+      );
+    }
+    return 'invalid';
   }
   let isDir = false;
   if (uri.scheme === 'file') {
     try {
       isDir = fs.statSync(uri.fsPath).isDirectory();
     } catch {
-      void vscode.window.showWarningMessage(vscode.l10n.t('Path does not exist: {0}', uri.fsPath));
-      return;
+      if (!silent) {
+        void vscode.window.showWarningMessage(vscode.l10n.t('Path does not exist: {0}', uri.fsPath));
+      }
+      return 'error';
     }
   } else {
     try {
       const st = await vscode.workspace.fs.stat(uri);
       isDir = (st.type & vscode.FileType.Directory) !== 0;
     } catch {
-      void vscode.window.showWarningMessage(vscode.l10n.t('Cannot access resource: {0}', uri.toString()));
-      return;
+      if (!silent) {
+        void vscode.window.showWarningMessage(vscode.l10n.t('Cannot access resource: {0}', uri.toString()));
+      }
+      return 'error';
     }
   }
 
@@ -234,28 +247,86 @@ async function addAnchorFromUri(store: AnchorStore, uri: vscode.Uri, tag?: strin
   const name = loc.relPath.split('/').pop() || loc.relPath;
   if (isDir) {
     if (tag === undefined && store.hasDir(loc)) {
-      void vscode.window.showInformationMessage(vscode.l10n.t('This folder is already anchored.'));
-      return;
+      if (!silent) {
+        void vscode.window.showInformationMessage(vscode.l10n.t('This folder is already anchored.'));
+      }
+      return 'exists';
     }
     store.addDir(loc, tag);
-    void vscode.window.setStatusBarMessage(
-      tag
-        ? vscode.l10n.t('Added folder anchor (#{0}): {1}', tag, name)
-        : vscode.l10n.t('Added folder anchor: {0}', name),
-      2000
-    );
+    if (!silent) {
+      void vscode.window.setStatusBarMessage(
+        tag
+          ? vscode.l10n.t('Added folder anchor (#{0}): {1}', tag, name)
+          : vscode.l10n.t('Added folder anchor: {0}', name),
+        2000
+      );
+    }
   } else {
     if (tag === undefined && store.hasFile(loc)) {
-      void vscode.window.showInformationMessage(vscode.l10n.t('This file is already anchored.'));
-      return;
+      if (!silent) {
+        void vscode.window.showInformationMessage(vscode.l10n.t('This file is already anchored.'));
+      }
+      return 'exists';
     }
     store.add(loc, null, tag);
-    void vscode.window.setStatusBarMessage(
-      tag
-        ? vscode.l10n.t('Added file anchor (#{0}): {1}', tag, name)
-        : vscode.l10n.t('Added file anchor: {0}', name),
-      2000
-    );
+    if (!silent) {
+      void vscode.window.setStatusBarMessage(
+        tag
+          ? vscode.l10n.t('Added file anchor (#{0}): {1}', tag, name)
+          : vscode.l10n.t('Added file anchor: {0}', name),
+        2000
+      );
+    }
+  }
+  return 'added';
+}
+
+/**
+ * 汇总 explorer/context 传入的参数：优先取 allSelections（多选时是所有选中项数组），
+ * 否则回退到 contextSelection（右键命中的单个项），并去重。
+ */
+function collectExplorerUris(contextSelection: unknown, allSelections?: unknown): vscode.Uri[] {
+  const raw = Array.isArray(allSelections) && allSelections.length > 0 ? allSelections : [contextSelection];
+  const seen = new Set<string>();
+  return raw.filter((u): u is vscode.Uri => {
+    if (!(u instanceof vscode.Uri)) return false;
+    const key = u.toString();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** 资源管理器右键批量添加锚点：单项保持原有提示，多项静默逐项添加后统一汇总。 */
+async function addAnchorsFromExplorer(
+  store: AnchorStore,
+  contextSelection: unknown,
+  allSelections?: unknown,
+  tag?: string
+): Promise<void> {
+  const uris = collectExplorerUris(contextSelection, allSelections);
+  if (!uris.length) return;
+
+  if (uris.length === 1) {
+    await addAnchorFromUri(store, uris[0], tag);
+    return;
+  }
+
+  const outcomes = await Promise.all(uris.map((u) => addAnchorFromUri(store, u, tag, true)));
+  const added = outcomes.filter((o) => o === 'added').length;
+  const exists = outcomes.filter((o) => o === 'exists').length;
+  const failed = outcomes.filter((o) => o === 'invalid' || o === 'error').length;
+
+  const parts: string[] = [];
+  if (added) parts.push(vscode.l10n.t('Added {0} anchor(s)', added));
+  if (exists) parts.push(vscode.l10n.t('Skipped {0} already anchored', exists));
+  if (failed) parts.push(vscode.l10n.t('Failed {0}', failed));
+  const msg = parts.join(', ');
+
+  if (added) {
+    void vscode.window.setStatusBarMessage(msg, 3000);
+  } else {
+    void vscode.window.showInformationMessage(msg);
   }
 }
 
