@@ -18,7 +18,7 @@
   "Skipped {0} already anchored": "Skipped {0} already anchored",
   "Failed {0}": "Failed {0}",
   "Selected: {0} — pick more, or Enter to finish": "Selected: {0} — pick more, or Enter to finish",
-  "Pick tags, or create a new one": "Pick tags, or create a new one",
+  "Pick tags, or click + to create a new tag": "Pick tags, or click + to create a new tag",
   "Added anchor at line {0} ({1})": "Added anchor at line {0} ({1})",
   "No anchors to clear.": "No anchors to clear.",
   "Cleared {0} anchors.": "Cleared {0} anchors.",

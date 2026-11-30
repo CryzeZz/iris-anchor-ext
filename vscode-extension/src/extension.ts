@@ -332,24 +332,26 @@ async function addAnchorsFromExplorer(
 }
 
 /**
- * 带标签添加（方案 A：多选 QuickPick）：
- * 勾选多个已有标签；勾选「New Tag…」项弹输入框新建，完成后回到选择器可继续勾选，可循环。
+ * 带标签添加（方案 A：多选 QuickPick + 真按钮）：
+ * 列表首项「New Tag…」右侧是一个 add 按钮，点击直接弹输入框新建（无需先勾选再确定）；
+ * 新建后回到选择器，新标签以勾选态出现在列表中，可继续勾选或回车确认。
  * 确认返回选中的标签数组（可能为空数组 = 不带标签）；Esc 取消返回 undefined。
  */
 async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
-  const newlyCreated = new Set<string>();
   let selected: string[] = [];
   for (;;) {
     interface TagPickItem extends vscode.QuickPickItem {
       isNew?: boolean;
       tag?: string;
     }
-    const knownTags = [...new Set([...store.tags(), ...newlyCreated])];
+    // 已有标签 + 本会话新建的标签（新建的还没被任何锚点使用，需并入列表避免丢失）
+    const knownTags = [...new Set([...store.tags(), ...selected])];
     const items: TagPickItem[] = [
       {
         label: vscode.l10n.t('$(add) New Tag…'),
         description: vscode.l10n.t('Type a new tag name'),
         isNew: true,
+        buttons: [{ iconPath: new vscode.ThemeIcon('add'), tooltip: vscode.l10n.t('New tag name') }],
       },
       ...knownTags.map((t) => ({
         label: t,
@@ -357,17 +359,38 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
         picked: selected.includes(t),
       })),
     ];
-    const picks = await vscode.window.showQuickPick(items, {
-      canPickMany: true,
-      placeHolder: selected.length
-        ? vscode.l10n.t('Selected: {0} — pick more, or Enter to finish', formatTags(selected)!)
-        : vscode.l10n.t('Pick tags, or create a new one'),
-    });
-    if (picks === undefined) return undefined; // Esc 取消
 
-    // 本轮勾选结果替换 selected；新建的标签自动并入
-    selected = picks.filter((p) => !p.isNew).map((p) => p.tag!);
-    if (picks.some((p) => p.isNew)) {
+    const qp = vscode.window.createQuickPick<TagPickItem>();
+    qp.canSelectMany = true;
+    qp.items = items;
+    qp.selectedItems = items.filter((i) => i.tag && selected.includes(i.tag));
+    qp.placeholder = selected.length
+      ? vscode.l10n.t('Selected: {0} — pick more, or Enter to finish', formatTags(selected)!)
+      : vscode.l10n.t('Pick tags, or click + to create a new tag');
+
+    let pendingNew = false;
+    let accepted = false;
+    const done = new Promise<void>((resolve) => {
+      qp.onDidTriggerItemButton((e) => {
+        if (e.item.isNew) {
+          pendingNew = true;
+          qp.hide();
+        }
+      });
+      qp.onDidAccept(() => {
+        // 先保存普通勾选（即使同时勾了 New Tag 项也不丢）
+        selected = qp.selectedItems.filter((i) => i.tag).map((i) => i.tag!);
+        if (qp.selectedItems.some((i) => i.isNew)) pendingNew = true;
+        else accepted = true;
+        qp.hide();
+      });
+      qp.onDidHide(() => resolve());
+    });
+    await done;
+    qp.dispose();
+
+    if (accepted) return selected;
+    if (pendingNew) {
       const input = await vscode.window.showInputBox({
         prompt: vscode.l10n.t('New tag name'),
         placeHolder: vscode.l10n.t('e.g. important / todo / archive'),
@@ -375,15 +398,11 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
       });
       if (input) {
         const v = input.trim();
-        newlyCreated.add(v);
         selected = [...new Set([...selected, v])];
-        // 新建后回到选择器继续勾选（可循环）
-        continue;
       }
-      // 勾了「新建」但输入为空 → 回到选择器重选
-      continue;
+      continue; // 新建完成（或输入取消）都回到选择器继续勾选
     }
-    return selected; // 未勾「新建」：本 轮勾选即最终结果
+    return undefined; // Esc 取消
   }
 }
 
