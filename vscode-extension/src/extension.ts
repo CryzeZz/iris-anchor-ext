@@ -332,10 +332,12 @@ async function addAnchorsFromExplorer(
 }
 
 /**
- * 带标签添加（多选 QuickPick + 标题行右侧新增按钮）：
- * VS Code 的 QuickInput 按钮固定渲染在标题行右侧（不支持与输入框同一行），
- * 因此把提示语做成 title，与 + 按钮同一行；输入框 placeholder 只做过滤/已选提示。
- * 列表只放真实标签（可勾选）；点 + 弹输入框新建，新标签以勾选态回到列表。
+ * 带标签添加（输入框直录式，无 title 无按钮）：
+ * 输入框提示「请勾选标签点确定，或输入内容点确定新增」——
+ *   - 勾选标签后回车 → 确认返回；
+ *   - 输入文本后回车 → 视作新增：验证标签是否存在，不存在则新增、存在则直接选中，
+ *     然后回到选择器继续勾选（标签以勾选态呈现）；
+ *   - 既勾选又输入文本时，两者合并。
  * 确认返回选中的标签数组（可能为空数组 = 不带标签）；Esc 取消返回 undefined。
  */
 async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
@@ -356,25 +358,19 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
     qp.canSelectMany = true;
     qp.items = items;
     qp.selectedItems = items.filter((i) => i.tag && selected.includes(i.tag));
-    qp.title = vscode.l10n.t('Select tags, or click the + button on the right to add a new one');
     qp.placeholder = selected.length
       ? vscode.l10n.t('Selected: {0} — pick more, or Enter to finish', formatTags(selected)!)
-      : vscode.l10n.t('Type to filter tags…');
-    qp.buttons = [
-      { iconPath: new vscode.ThemeIcon('add'), tooltip: vscode.l10n.t('New tag name') },
-    ];
+      : vscode.l10n.t('Check tags and press Enter, or type a new tag and press Enter to add');
 
-    let pendingNew = false;
     let accepted = false;
+    let value = '';
+    let chosen: string[] = [];
     const done = new Promise<void>((resolve) => {
-      // 标题行右侧的 + 按钮 → 新建标签
-      qp.onDidTriggerButton(() => {
-        pendingNew = true;
-        qp.hide();
-      });
       qp.onDidAccept(() => {
-        selected = qp.selectedItems.filter((i) => i.tag).map((i) => i.tag!);
         accepted = true;
+        // 在 hide/dispose 前捕获输入框文本与勾选状态
+        value = qp.value.trim();
+        chosen = qp.selectedItems.filter((i) => i.tag).map((i) => i.tag!);
         qp.hide();
       });
       qp.onDidHide(() => resolve());
@@ -383,20 +379,17 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
     await done;
     qp.dispose();
 
-    if (accepted) return selected;
-    if (pendingNew) {
-      const input = await vscode.window.showInputBox({
-        prompt: vscode.l10n.t('New tag name'),
-        placeHolder: vscode.l10n.t('e.g. important / todo / archive'),
-        validateInput: (v) => (v.trim() ? undefined : vscode.l10n.t('Tag cannot be empty')),
-      });
-      if (input) {
-        const v = input.trim();
-        selected = [...new Set([...selected, v])];
-      }
-      continue; // 新建完成（或输入取消）都回到选择器继续勾选
+    if (!accepted) return undefined; // Esc 取消
+
+    // 本轮勾选结果为基础（去重）
+    selected = [...new Set(chosen)];
+    if (value) {
+      // 输入文本回车 → 验证标签是否存在：不存在即视为新增（下一轮进列表、勾选态），
+      // 已存在则直接并入选中；二者统一并入 selected 后回到选择器继续勾选
+      selected = [...new Set([...selected, value])];
+      continue;
     }
-    return undefined; // Esc 取消
+    return selected; // 无文本：勾选结果即最终选择（空数组 = 不带标签）
   }
 }
 
