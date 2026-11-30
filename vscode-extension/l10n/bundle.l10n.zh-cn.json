@@ -16,7 +16,6 @@
   "Added {0} anchor(s)": "已添加 {0} 个锚点",
   "Skipped {0} already anchored": "已跳过 {0} 个（已有锚点）",
   "Failed {0}": "失败 {0} 个",
-  "Selected: {0} — pick more, or Enter to finish": "已选：{0} — 可继续勾选，或回车完成",
   "Check tags and press Enter, or type a new tag and press Enter to add": "请勾选标签点确定，或输入内容点确定新增",
   "Added anchor at line {0} ({1})": "已在第 {0} 行添加锚点（{1}）",
   "No anchors to clear.": "当前没有锚点",

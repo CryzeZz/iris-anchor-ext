@@ -358,9 +358,8 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
     qp.canSelectMany = true;
     qp.items = items;
     qp.selectedItems = items.filter((i) => i.tag && selected.includes(i.tag));
-    qp.placeholder = selected.length
-      ? vscode.l10n.t('Selected: {0} — pick more, or Enter to finish', formatTags(selected)!)
-      : vscode.l10n.t('Check tags and press Enter, or type a new tag and press Enter to add');
+    // placeholder 固定不变：动态提示只在创建时设置一次，同轮勾选不会刷新，反而误导
+    qp.placeholder = vscode.l10n.t('Check tags and press Enter, or type a new tag and press Enter to add');
 
     let accepted = false;
     let value = '';
