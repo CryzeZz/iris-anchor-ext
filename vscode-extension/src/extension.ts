@@ -332,33 +332,24 @@ async function addAnchorsFromExplorer(
 }
 
 /**
- * 带标签添加（方案 A：多选 QuickPick + 真按钮）：
- * 列表首项「New Tag…」右侧是一个 add 按钮，点击直接弹输入框新建（无需先勾选再确定）；
- * 新建后回到选择器，新标签以勾选态出现在列表中，可继续勾选或回车确认。
+ * 带标签添加（多选 QuickPick + 输入框右侧新增按钮）：
+ * 列表只放真实标签（可勾选）；「新增」是输入框右侧的 + 按钮，点击弹输入框新建（不占列表项，
+ * 避免被误当成普通选项点选）；新建后回到选择器，新标签以勾选态出现在列表中。
  * 确认返回选中的标签数组（可能为空数组 = 不带标签）；Esc 取消返回 undefined。
  */
 async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
   let selected: string[] = [];
   for (;;) {
     interface TagPickItem extends vscode.QuickPickItem {
-      isNew?: boolean;
       tag?: string;
     }
     // 已有标签 + 本会话新建的标签（新建的还没被任何锚点使用，需并入列表避免丢失）
     const knownTags = [...new Set([...store.tags(), ...selected])];
-    const items: TagPickItem[] = [
-      {
-        label: vscode.l10n.t('$(add) New Tag…'),
-        description: vscode.l10n.t('Type a new tag name'),
-        isNew: true,
-        buttons: [{ iconPath: new vscode.ThemeIcon('add'), tooltip: vscode.l10n.t('New tag name') }],
-      },
-      ...knownTags.map((t) => ({
-        label: t,
-        tag: t,
-        picked: selected.includes(t),
-      })),
-    ];
+    const items: TagPickItem[] = knownTags.map((t) => ({
+      label: t,
+      tag: t,
+      picked: selected.includes(t),
+    }));
 
     const qp = vscode.window.createQuickPick<TagPickItem>();
     qp.canSelectMany = true;
@@ -366,22 +357,22 @@ async function pickTags(store: AnchorStore): Promise<string[] | undefined> {
     qp.selectedItems = items.filter((i) => i.tag && selected.includes(i.tag));
     qp.placeholder = selected.length
       ? vscode.l10n.t('Selected: {0} — pick more, or Enter to finish', formatTags(selected)!)
-      : vscode.l10n.t('Pick tags, or click + to create a new tag');
+      : vscode.l10n.t('Check tags, or click + to add a new tag');
+    qp.buttons = [
+      { iconPath: new vscode.ThemeIcon('add'), tooltip: vscode.l10n.t('New tag name') },
+    ];
 
     let pendingNew = false;
     let accepted = false;
     const done = new Promise<void>((resolve) => {
-      qp.onDidTriggerItemButton((e) => {
-        if (e.item.isNew) {
-          pendingNew = true;
-          qp.hide();
-        }
+      // 输入框右侧的 + 按钮 → 新建标签
+      qp.onDidTriggerButton(() => {
+        pendingNew = true;
+        qp.hide();
       });
       qp.onDidAccept(() => {
-        // 先保存普通勾选（即使同时勾了 New Tag 项也不丢）
         selected = qp.selectedItems.filter((i) => i.tag).map((i) => i.tag!);
-        if (qp.selectedItems.some((i) => i.isNew)) pendingNew = true;
-        else accepted = true;
+        accepted = true;
         qp.hide();
       });
       qp.onDidHide(() => resolve());
